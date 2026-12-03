@@ -10,6 +10,7 @@ import avatar from "./shaders/avatar.glsl?raw";
 import objects from "./shaders/objects.glsl?raw";
 import { AVATAR_RADIUS, BEACON, DISK, FOV_DEG, OBJECT_RENDER_SLOTS, QUALITY, R_ESCAPE, SELF_VIEW, SKY_PATH } from "../config";
 import type { AvatarHistoryData, AvatarPose } from "../sim/selfView";
+import type { SelfImageRay } from "../physics/selfImage";
 import { diskAxis } from "../physics/redshift";
 import { beaconPulse } from "../sim/beacon";
 import type { ScenarioDef } from "../scenarios/types";
@@ -27,10 +28,16 @@ export class Renderer {
   private sky: THREE.CubeTexture | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
-    // high-performance: ask for the discrete GPU on dual-GPU laptops. No MSAA: the image goes
-    // through the composer's render targets, so default-framebuffer MSAA only cost bandwidth.
+    // high-performance: ask for the discrete GPU on dual-GPU laptops. No MSAA on the renderer
+    // itself: the image goes through the composer's render targets (which now carry their own
+    // MSAA, below), so default-framebuffer antialiasing would only cost bandwidth.
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
-    this.renderer.setPixelRatio(1);
+    // Pixel ratio 1 on a HiDPI/scaled display (125%/150% Windows scaling is common) renders at a
+    // visibly lower resolution than the screen and gets upscaled, reading as soft/pixelated. Cap
+    // at 1.5 rather than the full devicePixelRatio: this shader is per-pixel-expensive (up to
+    // 2000 raymarch steps), and the dynamic resolution scaler (S1-R8, see setRenderScale) already
+    // compensates for the extra cost if it's too slow for a given GPU.
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     this.camera.position.set(0, 0, 10);
@@ -64,6 +71,7 @@ export class Renderer {
         uDiskDoppler: { value: true },
         uDiskEnabled: { value: true },
         uAvatarEnabled: { value: false },
+        uSelfViewEnabled: { value: false },
         uObjectsEnabled: { value: false },
         uSkyGrid: { value: false },
         uSky: { value: null },
@@ -104,14 +112,29 @@ export class Renderer {
         uAvatarBlinkPeriod: { value: SELF_VIEW.blinkPeriod },
         uAvatarFlashAgo: { value: new Array(SELF_VIEW.maxFlashes).fill(1e6) },
         uAvatarLapTint: { value: false },
+        uAvatarImageCount: { value: 0 },
+        uAvatarImageElevation: { value: [0, 0] },
+        uAvatarImageCoordinateDelay: { value: [0, 0] },
+        uAvatarImageProperDelay: { value: [0, 0] },
         uPixelAngle: { value: 0.001 },
+        uSupersample: { value: 1 },
+        uWhiteHole: { value: false },
       },
     });
 
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.material);
     this.quad.frustumCulled = false;
     this.scene.add(this.quad);
-    this.composer = new EffectComposer(this.renderer);
+    // MSAA on the composer's own render target: plain `antialias: true` on the WebGLRenderer
+    // (see above) only smooths the default framebuffer, which the composer never draws to.
+    // A multisampled target here (resolved automatically before the bloom pass reads it) is
+    // what actually removes the jaggies along the shadow edge and the self-view band.
+    const initialSize = this.renderer.getSize(new THREE.Vector2());
+    const msaaTarget = new THREE.WebGLRenderTarget(initialSize.x, initialSize.y, {
+      type: THREE.HalfFloatType,
+      samples: 4,
+    });
+    this.composer = new EffectComposer(this.renderer, msaaTarget);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.7, 0.45, 0.75));
 
@@ -156,7 +179,10 @@ export class Renderer {
     this.camera.updateProjectionMatrix();
     const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5));
     this.material.uniforms.uProjection.value.set(tanHalfFov * this.camera.aspect, tanHalfFov);
-    this.material.uniforms.uPixelAngle.value = (2 * tanHalfFov) / height;
+    // uPixelAngle is "radians per actual drawing-buffer pixel" (used to size the self-view band
+    // glow): width/height above are CSS-pixel-ish, but the drawing buffer is pixelRatio× denser.
+    const drawingBufferHeight = height * this.renderer.getPixelRatio();
+    this.material.uniforms.uPixelAngle.value = (2 * tanHalfFov) / drawingBufferHeight;
     this.composer.setSize(width, height);
   }
 
@@ -164,6 +190,7 @@ export class Renderer {
     this.debugMode = 0;
     this.material.uniforms.uDiskEnabled.value = scenario.features.disk;
     this.material.uniforms.uAvatarEnabled.value = scenario.features.avatar;
+    this.material.uniforms.uSelfViewEnabled.value = scenario.features.selfView ?? false;
     this.material.uniforms.uObjectsEnabled.value = scenario.features.objects;
     this.material.uniforms.uBeaconEnabled.value = scenario.features.beacon ?? false;
     this.material.uniforms.uTwinkleEnabled.value = scenario.features.timeWarp ?? false;
@@ -195,9 +222,41 @@ export class Renderer {
     u.uAvatarLapTint.value = lapTint;
   }
 
-  /** Telescope zoom: divides the field of view (1 = normal). */
+  setAvatarImages(images: readonly SelfImageRay[]): void {
+    const u = this.material.uniforms;
+    const count = Math.min(images.length, 2);
+    u.uAvatarImageCount.value = count;
+    for (let i = 0; i < 2; i++) {
+      const image = images[i];
+      if (i < count && image) {
+        (u.uAvatarImageElevation.value as number[])[i] = image.elevation;
+        (u.uAvatarImageCoordinateDelay.value as number[])[i] = image.coordinateDelay;
+        (u.uAvatarImageProperDelay.value as number[])[i] = image.properDelay;
+      }
+    }
+  }
+
+  /**
+   * [APPROX] This universe's white hole is modelled as the inverse of this engine's black hole
+   * in the way the briefing describes it, not in general relativity: mass pushes spacetime out
+   * instead of curving it in, so there's no lensing and nothing orbits it (no disk) — just a
+   * plain glowing sphere in an undistorted sky. See the uWhiteHole branch in sky.glsl, which
+   * skips the curved-geodesic ray tracer entirely rather than reusing it.
+   */
+  setWhiteHole(active: boolean): void {
+    this.material.uniforms.uWhiteHole.value = active;
+  }
+
+  /**
+   * Telescope zoom: divides the field of view (1 = normal). Near the photon sphere, nearby
+   * rays diverge exponentially (the band sits right on the critical impact parameter), so a
+   * single ray per pixel aliases into a noisy, "pixelated" line once you zoom in on it. Jittered
+   * supersampling (averaging a few sub-pixel ray directions, see uSupersample in sky.glsl) is
+   * only worth its cost once zoomed enough to actually be inspecting that band.
+   */
   setZoom(zoom: number): void {
     const fov = FOV_DEG / Math.max(1, zoom);
+    this.material.uniforms.uSupersample.value = zoom >= 8 ? 4 : 1;
     if (Math.abs(this.camera.fov - fov) < 1e-6) return;
     this.camera.fov = fov;
     this.resize();

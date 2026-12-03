@@ -178,7 +178,8 @@ float objectHitSegment(vec3 a, vec3 b, int index, out vec3 color) {
   vec3 seg = lb - la;
   float segLen2 = max(dot(seg, seg), 1e-12);
   float tClosest = clamp(-dot(la, seg) / segLen2, 0.0, 1.0);
-  float closest = length(la + seg * tClosest);
+  vec3 localClosest = la + seg * tClosest;
+  float closest = length(localClosest);
   float intensity = uObjectIntensity[index];
   float g = uObjectShift[index];
 
@@ -188,8 +189,22 @@ float objectHitSegment(vec3 a, vec3 b, int index, out vec3 color) {
     return 0.45 * (1.0 - smoothstep(0.35, 1.0, closest));
   }
   if (kind != KIND_ASTRONAUT) {
+    // [APPROX] Stylized "shredded into strands" look, not a simulated Kerr frame-drag (this
+    // engine's geodesics are Schwarzschild only): once tidal stretch is strong, braid the blob's
+    // silhouette into a handful of thin threads winding along the stretch axis instead of one
+    // smooth ellipsoid. localClosest.y is position along the (radial) stretch axis; x/z is the
+    // cross-section, so atan(z, x) is where around the braid this point sits.
+    float stretch = uObjectStretchFactor[index];
+    float threads = 1.0;
+    if (stretch > 1.3) {
+      float braid = clamp((stretch - 1.3) / 3.0, 0.0, 1.0);
+      float twist = mix(0.0, 10.0, braid);
+      float angle = atan(localClosest.z, localClosest.x) + localClosest.y * twist;
+      float strand = 0.5 + 0.5 * cos(angle * 5.0);
+      threads = mix(1.0, smoothstep(0.1, 0.5, strand), braid);
+    }
     color = uObjectColor[index] * shiftTint(g) * intensity;
-    return 1.0 - smoothstep(0.7, 1.0, closest);
+    return (1.0 - smoothstep(0.7, 1.0, closest)) * threads;
   }
 
   const float BOUND = 1.08;

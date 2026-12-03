@@ -45,6 +45,7 @@ through the horizon, switching back to FREECAM/HOVER is refused ("no way out").
 | Space | Pause / resume simulation time (the camera stays controllable while paused) |
 | [ | Decrease simulation speed |
 | ] | Increase simulation speed (speed multiplier range: 0–4×) |
+| — | ⏩ button next to the HUD's help (?) button: toggles fast-forward (×6 on top of whatever [ ] is set to) — for not waiting real minutes to watch a fall, a tidal disruption, or a white-hole repulsion play out |
 
 ## Thrown objects (scenarios with `objects` enabled, e.g. "Throw and Watch")
 
@@ -80,7 +81,8 @@ through the horizon, switching back to FREECAM/HOVER is refused ("no way out").
 | Y | Toggle your own avatar/self-image (visible near the photon sphere, r≈1.5) |
 | F3 | Cycle render debug modes: normal → flat (unlensed) sky → outcome colors → winding colors (the analytic shadow circle is drawn only in the last two) |
 | M | Cycle the black hole (Sagittarius A\* → M87\* → Cygnus X-1): sets physical units, tides and disk temperature |
-| R | When the "singularity" screen is shown, reset to the first preset (r=10) |
+| — | Reaching the singularity (r≈0) is automatic, not a key: after a brief "spacetime collapsing" beat you're thrown clear of a white hole into a new universe (a different random black hole) with an outward drift — free to stop and look, but it never lets you back in |
+| R | Only while a white hole is repelling you: give up on it and every universe since, and return to universe 1 (your original black hole) |
 
 ## Menus
 

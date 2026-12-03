@@ -4,7 +4,7 @@ import { Controls } from "./input/controls";
 import { Renderer } from "./render/renderer";
 import { ObserverController } from "./sim/observer";
 import { ObjectsManager, type ObjectType } from "./sim/objects";
-import { SimClock, outsideTimeRate, timeDilation } from "./sim/clock";
+import { FAST_FORWARD_MULTIPLIER, SimClock, outsideTimeRate, timeDilation } from "./sim/clock";
 import { SignalAudio } from "./audio/signal";
 import { AmbientAudio } from "./audio/ambient";
 import { isSoundEnabled, setSoundEnabled, unlockAudio } from "./audio/context";
@@ -65,6 +65,15 @@ const tidal = new TidalEffect(appCanvas);
 const singularityOverlay = new SingularityOverlay();
 let activeScenario: ScenarioDef = currentScenario();
 let activeObserverMode: ObserverModeId = "HOVER";
+/** Which "universe" you're in — incremented each time a white hole throws you into a new one. */
+let universeIndex = 1;
+/** True from ejection until R returns you to universe 1: the central body renders and behaves as
+ * a white hole (radiant, permanently repelling) instead of a black one. See ejectThroughWhiteHole
+ * / returnToHomeUniverse. */
+let whiteHoleMode = false;
+/** The black hole this scenario starts you at — what "universe 1" and R return you to. Set once
+ * bhScale exists (below) and refreshed on every scenario load. */
+let homeBlackHoleId = "";
 let allowedModes: ObserverModeId[] = ["FREECAM", "HOVER"];
 let activeFeatures = activeScenario.features;
 let properTime = 0;
@@ -72,7 +81,7 @@ let menuRestoreSpeed = 1;
 let initialBriefing = true;
 let briefingRestoreSpeed = 1;
 const objects = new ObjectsManager();
-const objectTypes: ObjectType[] = ["astronaut", "rock", "star", "probe"];
+const objectTypes: ObjectType[] = ["astronaut", "rock", "star", "probe", "sun"];
 let activeObjectType: ObjectType = "astronaut";
 const signal = new SignalAudio();
 const ambient = new AmbientAudio();
@@ -92,6 +101,7 @@ const throwControls = new ThrowControls((k) => { objects.tidalK = k ?? bhScale.t
 // Priority: scenario params.blackHole > #bh= in the URL > DEFAULT_BLACK_HOLE_ID.
 const initialHash = new URLSearchParams(location.hash.slice(1));
 let bhScale: BlackHoleScale = blackHoleScale(blackHoleOrDefault(initialHash.get("bh")));
+homeBlackHoleId = bhScale.preset.id;
 
 function updateUrl(): void {
   history.replaceState(
@@ -150,6 +160,17 @@ function setObserverMode(mode: ObserverModeId): void {
   }
 }
 
+/**
+ * Crossing into the horizon isn't a mode switch the player chooses — it's forced by physics the
+ * instant FREECAM/HOVER hits its wall, regardless of what this scenario's allowedModes says.
+ */
+function pullIntoHole(): void {
+  observer.enterFreefall(cameraPositionTuple(), forwardTuple());
+  controls.setThrustEnabled(false);
+  activeObserverMode = "FREEFALL";
+  hud.setStatus("pulled in — there is no way back out");
+}
+
 document.addEventListener("keydown", (event) => {
   if (event.repeat) return;
   if (event.code === "KeyZ") setObserverMode("FREECAM");
@@ -160,6 +181,7 @@ document.addEventListener("keydown", (event) => {
     const index = BLACK_HOLES.findIndex((bh) => bh.id === bhScale.preset.id);
     selectBlackHole(BLACK_HOLES[(index + 1) % BLACK_HOLES.length].id);
   }
+  else if (event.code === "KeyR" && whiteHoleMode) returnToHomeUniverse();
   else if (event.code === "KeyT" && activeFeatures.objects) {
     activeObjectType = objectTypes[(objectTypes.indexOf(activeObjectType) + 1) % objectTypes.length];
     throwControls.setType(activeObjectType);
@@ -260,6 +282,7 @@ function updateSelfView(simTime: number, speed: number, dt: number, uiTick: bool
 
   // Band marker: where the lap-1 band crosses the screen (vertical angle vs the view centre).
   const laps = selfImageLaps(r);
+  renderer.setAvatarImages(laps);
   const radial = renderer.camera.position.clone().normalize();
   const viewElevation = Math.asin(THREE.MathUtils.clamp(controls.forward.dot(radial), -1, 1));
   const lap1 = laps[0];
@@ -380,13 +403,54 @@ function writeObjectReadout(last: ThrownObject, info: ApparentInfo): void {
   ]);
 }
 
-function resetFromSingularity(): void {
+/**
+ * The white hole on the other side of the singularity (see singularityOverlay.ts for the caveat
+ * that this is speculative, not a simulated prediction): a fresh universe, not the one you left —
+ * a different black hole, a vantage point you didn't choose, and no route back to universe
+ * `universeIndex - 1` except by choosing to give up on this universe entirely (R, see below).
+ * You spawn right at it — close enough that it fills the view — and watch yourself get thrown
+ * clear by the repulsion in real time, rather than being told it already happened and dropped
+ * somewhere safe. Free to fly, stop and watch once you're out of its reach, but it never lets
+ * you back in, ever, in this universe.
+ */
+const WHITE_HOLE_SPAWN_RADIUS = 1.25;
+
+function ejectThroughWhiteHole(): void {
+  universeIndex++;
+  const alternatives = BLACK_HOLES.filter((bh) => bh.id !== bhScale.preset.id);
+  const next = alternatives[Math.floor(Math.random() * alternatives.length)] ?? BLACK_HOLES[0];
+  selectBlackHole(next.id, false);
+  observer = new ObserverController([0, 0, WHITE_HOLE_SPAWN_RADIUS]);
+  controls.setThrustEnabled(true);
+  // Literally white — every photon that would have fallen in instead comes back out — and
+  // permanently repelling: the opposite of a black hole, for as long as you stay in this universe.
+  // Set before teleport/kick so the very first rendered frame already shows it this way.
+  whiteHoleMode = true;
+  renderer.setWhiteHole(true);
+  controls.repelHorizon = true;
+  controls.teleport(WHITE_HOLE_SPAWN_RADIUS);
+  controls.kick(renderer.camera.position.clone().normalize().multiplyScalar(1.0));
+  activeObserverMode = "FREECAM";
+  controls.setInputEnabled(true);
+  controls.requestPointerLock();
+  hud.setStatus(`universe ${universeIndex} — thrown clear of a white hole at ${bhScale.preset.name} — it will never let you back in (R: give up, return to universe 1)`);
+}
+
+/** R, while a white hole is holding you off: give up on every universe you've reached since
+ * universe 1 and go back to where you started — the only way "back" this engine offers. */
+function returnToHomeUniverse(): void {
+  universeIndex = 1;
+  whiteHoleMode = false;
+  renderer.setWhiteHole(false);
+  controls.repelHorizon = false;
+  selectBlackHole(homeBlackHoleId, false);
   observer = new ObserverController([0, 0, PRESETS[0]]);
   controls.setThrustEnabled(true);
   controls.teleport(PRESETS[0]);
   activeObserverMode = "HOVER";
   controls.setInputEnabled(true);
   controls.requestPointerLock();
+  hud.setStatus(`back in universe 1 — ${bhScale.preset.name}`);
 }
 
 function startExperience(): void {
@@ -433,6 +497,10 @@ const pauseMenu = new PauseMenu({
 
 configureScenarioHost({
   applyScenario(scenario): void {
+    whiteHoleMode = false;
+    renderer.setWhiteHole(false);
+    controls.repelHorizon = false;
+    universeIndex = 1;
     activeScenario = scenario;
     activeObserverMode = scenario.start.observerMode;
     allowedModes = [...scenario.allowedModes];
@@ -443,10 +511,11 @@ configureScenarioHost({
     objects.objects.splice(0);
     if (scenario.params?.blackHole) bhScale = blackHoleScale(blackHoleOrDefault(scenario.params.blackHole));
     selectBlackHole(bhScale.preset.id, false);
+    homeBlackHoleId = bhScale.preset.id;
     rideAlong = false;
     throwControls.setEnabled(scenario.features.objects);
     throwControls.setRideAlong(false);
-    activeObjectType = "astronaut";
+    activeObjectType = scenario.params?.defaultObjectType ?? "astronaut";
     throwControls.setType(activeObjectType);
     throwControls.setReadout([]);
     beepObjectId = -1;
@@ -482,6 +551,12 @@ hud.setOnHelp(() => {
   clock.setKeyboardEnabled(false);
   controls.setInputEnabled(false);
   briefing.show(activeScenario, startExperience);
+});
+
+hud.setOnFastForward(() => {
+  clock.toggleFastForward();
+  hud.setFastForward(clock.fastForward);
+  hud.setStatus(clock.fastForward ? `fast-forward ×${FAST_FORWARD_MULTIPLIER}` : "fast-forward off");
 });
 
 function openPauseMenu(): void {
@@ -591,12 +666,17 @@ function frame(now: number): void {
     else if (obsFrame.warning) frameExtra.push(obsFrame.warning);
     frameExtra.push(`τ→singularity ≈ ${formatDuration(obsFrame.properTimeRemaining * bhScale.timeUnitSeconds)} [approx]`);
     if (obsFrame.singularityReached && !singularityOverlay.isActive) {
-      singularityOverlay.show(resetFromSingularity);
+      singularityOverlay.show(ejectThroughWhiteHole);
       controls.setInputEnabled(false);
       if (document.pointerLockElement) document.exitPointerLock();
     }
   } else {
     controls.update(dt);
+    // No static or freely-flying observer can exist at or inside the horizon: reaching the wall
+    // FREECAM/HOVER are clamped to means there is nothing left to do but fall in, in every
+    // scenario, whether or not it normally offers FREEFALL — this is not a choice, it's physics.
+    // Exception: a white hole repels instead (see ejectThroughWhiteHole/Controls.repelHorizon).
+    if (controls.atHorizon && !whiteHoleMode) pullIntoHole();
     distance = renderer.camera.position.length();
     dilation = timeDilation(distance);
     properTime += tick.simDelta * dilation;

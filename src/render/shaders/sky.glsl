@@ -20,6 +20,7 @@ uniform bool uDiskGrav;
 uniform bool uDiskDoppler;
 uniform bool uDiskEnabled;
 uniform bool uAvatarEnabled;
+uniform bool uSelfViewEnabled;
 uniform bool uObjectsEnabled;
 uniform bool uSkyGrid;
 uniform vec3 uCamVelocity;
@@ -36,6 +37,8 @@ uniform bool uTwinkleEnabled;
 uniform float uSkyTime;
 uniform bool uToneMap;
 uniform float uExposure;
+uniform int uSupersample; // sub-pixel ray samples averaged per pixel (see setZoom in renderer.ts)
+uniform bool uWhiteHole; // [APPROX] flat spacetime here: no lensing, no disk — see renderPixel
 
 const float B_CRIT = 2.598076211;
 
@@ -199,8 +202,7 @@ vec4 diskEmission(
   return vec4(color * intensity * 1.6, alpha);
 }
 
-void main() {
-  vec2 p = vUv * 2.0 - 1.0;
+vec3 renderPixel(vec2 p) {
   // Three.js cameras look down local -Z (+X right, +Y up; vUv.y = 1 is the top of the
   // screen). Using +Z here rendered the hemisphere behind the camera.
   vec3 localView = normalize(vec3(p * uProjection, -1.0));
@@ -210,8 +212,25 @@ void main() {
   float cameraF = max(1e-6, 1.0 - 1.0 / radius);
 
   if (uDebugMode == 1) {
-    outColor = vec4(texture(uSky, viewDirection).rgb, 1.0);
-    return;
+    return texture(uSky, viewDirection).rgb;
+  }
+
+  if (uWhiteHole) {
+    // [APPROX] In this universe mass pushes spacetime out instead of curving it in: no lensing,
+    // no disk, nothing orbits it — light travels in straight lines right up to a plain glowing
+    // sphere at u=1. A simple ray/sphere test stands in for the (unmodeled) real optics of that.
+    float tca = -dot(uCameraPos, viewDirection);
+    float d2 = dot(uCameraPos, uCameraPos) - tca * tca;
+    if (tca > 0.0 && d2 < 1.0) {
+      float thc = sqrt(1.0 - d2);
+      vec3 n = normalize(uCameraPos + viewDirection * (tca - thc));
+      float churn = turbulence(vec2(atan(n.z, n.x) * 3.0, n.y * 5.0 - uSkyTime * 0.2));
+      float limb = pow(max(dot(n, -viewDirection), 0.0), 0.6);
+      return mix(vec3(1.5, 1.1, 0.7), vec3(2.4, 2.2, 2.0), limb) * (0.55 + 0.85 * churn);
+    }
+    vec3 flatSky = texture(uSky, viewDirection).rgb;
+    if (uTwinkleEnabled) flatSky = twinkleStars(flatSky, viewDirection);
+    return flatSky;
   }
 
   RayInit ray = initRay(uCameraPos, viewDirection, uCamVelocity, uInsideHorizon, uKillingE, uRDotO);
@@ -377,5 +396,30 @@ void main() {
   if (uToneMap && uDebugMode == 0) {
     color = vec3(1.0) - exp(-color * uExposure * 1.6);
   }
-  outColor = vec4(color, 1.0);
+  if (uDebugMode == 0 && uSelfViewEnabled && uAvatarEnabled) {
+    vec3 imageColor;
+    if (avatarImageOverlay(p, radialDirection, imageColor)) color = imageColor;
+  }
+  return color;
+}
+
+void main() {
+  vec2 p = vUv * 2.0 - 1.0;
+  int samples = clamp(uSupersample, 1, 4);
+  if (samples <= 1) {
+    outColor = vec4(renderPixel(p), 1.0);
+    return;
+  }
+  // Jittered supersampling: near the photon sphere, nearby rays diverge exponentially (the
+  // self-image band sits right on the critical impact parameter), so zooming in on it with a
+  // single ray per pixel aliases into noise. Averaging a few sub-pixel ray directions smooths
+  // that out, same idea as MSAA but applied to the ray tracer itself.
+  vec2 pixelSize = fwidth(p);
+  vec3 accum = vec3(0.0);
+  for (int s = 0; s < 4; s++) {
+    if (s >= samples) break;
+    vec2 jitter = (vec2(hash21(p * 7.13 + float(s) * 3.1), hash21(p * 3.71 + float(s) * 5.7 + 17.0)) - 0.5) * pixelSize;
+    accum += renderPixel(p + jitter);
+  }
+  outColor = vec4(accum / float(samples), 1.0);
 }

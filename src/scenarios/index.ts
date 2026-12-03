@@ -1,6 +1,7 @@
 import { BLACK_HOLES, R_MIN_FREECAM } from "../config";
 import { diskViewer } from "./data/disk-viewer";
 import { fallIn } from "./data/fall-in";
+import { feedTheHole } from "./data/feed-the-hole";
 import { orbitsLab } from "./data/orbits-lab";
 import { sandbox } from "./data/sandbox";
 import { seeYourself } from "./data/see-yourself";
@@ -73,6 +74,7 @@ registerScenario(fallIn);
 registerScenario(orbitsLab);
 registerScenario(seeYourself);
 registerScenario(throwAndWatch);
+registerScenario(feedTheHole);
 
 export class ScenarioManager {
   private currentId = "sandbox";

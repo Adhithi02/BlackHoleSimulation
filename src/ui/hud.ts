@@ -1,4 +1,5 @@
 import { formatDistance, formatDuration, formatMass, type BlackHoleScale } from "../physics/scale";
+import { FAST_FORWARD_MULTIPLIER } from "../sim/clock";
 
 export class Hud {
   readonly element: HTMLDivElement;
@@ -6,9 +7,11 @@ export class Hud {
   private visible = true;
   private readout: HTMLDivElement;
   private helpButton: HTMLButtonElement;
+  private fastForwardButton: HTMLButtonElement;
   private status: HTMLDivElement;
   private mode: "minimal" | "full" = "full";
   private onHelp: () => void = () => {};
+  private onFastForward: () => void = () => {};
   private scale: BlackHoleScale | null = null;
 
   setBlackHole(scale: BlackHoleScale): void {
@@ -25,7 +28,13 @@ export class Hud {
     this.helpButton.textContent = "?";
     this.helpButton.title = "Open experience briefing";
     this.helpButton.addEventListener("click", () => this.onHelp());
-    this.element.append(this.readout, this.helpButton);
+    this.fastForwardButton = document.createElement("button");
+    this.fastForwardButton.type = "button";
+    this.fastForwardButton.className = "hud-fast-forward";
+    this.fastForwardButton.textContent = "⏩";
+    this.fastForwardButton.title = `Fast-forward the simulation (${FAST_FORWARD_MULTIPLIER}×) — stop waiting for things to happen`;
+    this.fastForwardButton.addEventListener("click", () => this.onFastForward());
+    this.element.append(this.readout, this.fastForwardButton, this.helpButton);
     this.status = document.createElement("div");
     this.status.className = "hud-status";
     this.status.hidden = true;
@@ -59,10 +68,19 @@ export class Hud {
     this.status.hidden = true;
     this.status.textContent = "";
     this.warning.hidden = false;
+    this.setFastForward(false);
   }
 
   setOnHelp(callback: () => void): void {
     this.onHelp = callback;
+  }
+
+  setOnFastForward(callback: () => void): void {
+    this.onFastForward = callback;
+  }
+
+  setFastForward(active: boolean): void {
+    this.fastForwardButton.classList.toggle("active", active);
   }
 
   setStatus(message: string): void {

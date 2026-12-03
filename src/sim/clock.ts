@@ -8,10 +8,16 @@ export interface ClockTick {
   speed: number;
 }
 
+/** How much faster "fast-forward" runs on top of the normal 0–4× speed dial. */
+export const FAST_FORWARD_MULTIPLIER = 6;
+
 export class SimClock {
   speed = 1;
   realTime = 0;
   simTime = 0;
+  /** A separate on/off multiplier from the speed dial — for skipping ahead to "watch it happen"
+   * without losing whatever speed the dial was already set to. */
+  fastForward = false;
   private resumeSpeed = 1;
   private keyboardEnabled = true;
 
@@ -42,15 +48,20 @@ export class SimClock {
   update(realDelta: number, rate = 1): ClockTick {
     const dt = Math.max(0, realDelta);
     this.realTime += dt;
-    const simDelta = dt * this.speed * Math.max(0, rate);
+    const effectiveSpeed = this.speed * (this.fastForward ? FAST_FORWARD_MULTIPLIER : 1);
+    const simDelta = dt * effectiveSpeed * Math.max(0, rate);
     this.simTime += simDelta;
     return {
       realTime: this.realTime,
       realDelta: dt,
       simTime: this.simTime,
       simDelta,
-      speed: this.speed,
+      speed: effectiveSpeed,
     };
+  }
+
+  toggleFastForward(): void {
+    this.fastForward = !this.fastForward;
   }
 
   reset(simSpeed: number, paused: boolean): void {
@@ -58,6 +69,7 @@ export class SimClock {
     this.simTime = 0;
     this.resumeSpeed = restoredSpeed;
     this.speed = paused ? 0 : restoredSpeed;
+    this.fastForward = false;
     this.keyboardEnabled = true;
   }
 

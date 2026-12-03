@@ -11,7 +11,7 @@ import { rStar } from "../physics/tortoise";
 import { add, cross, dot, f, length, normalize, scale, subtract, Vec3 } from "../physics/units";
 import { DTDTAU_CLAMP } from "../config";
 
-export type ObjectType = "astronaut" | "rock" | "star" | "probe";
+export type ObjectType = "astronaut" | "rock" | "star" | "probe" | "sun";
 
 /** Shader shape per object: 0 = glowing ellipsoid blob, 1 = astronaut figure. */
 export const KIND_BLOB = 0;
@@ -20,13 +20,22 @@ export const KIND_ASTRONAUT = 1;
 export const KIND_GHOST = 2;
 
 // Astronaut radius is its half-height, scaled up for visibility (non-physical, like the avatar).
-const TYPE_RADIUS: Record<ObjectType, number> = { astronaut: FIGURE.halfHeight, rock: 0.05, star: 0.15, probe: 0.03 };
+// A real Sun at Cygnus X-1 (rs ≈ 300 km) would be ~2300 rs across, far bigger than the hole
+// itself — not something this point-tracer could render as a disrupted body. `sun` is a visual
+// stand-in sized to actually show tidal stretching against the hole, not a to-scale star.
+const TYPE_RADIUS: Record<ObjectType, number> = { astronaut: FIGURE.halfHeight, rock: 0.05, star: 0.15, probe: 0.03, sun: 2.2 };
 const TYPE_COLOR: Record<ObjectType, Vec3> = {
   astronaut: [1, 1, 1],
   rock: [0.55, 0.5, 0.45],
   star: [1.0, 0.85, 0.5],
   probe: [0.3, 0.9, 1.0],
+  sun: [1.0, 0.92, 0.6],
 };
+// Blob kinds render as a flat-shaded colour × g⁴, which reads as a dim grey lump at g ≈ 1 (the
+// same brightness range as the suit on an astronaut). A real Sun is emissive, not reflective —
+// pushing it well past the bloom pass's threshold (UnrealBloomPass at 0.75, see renderer.ts) is
+// what actually reads as "a small sun" instead of "a slightly bigger rock".
+const TYPE_GLOW: Record<ObjectType, number> = { astronaut: 1, rock: 1, star: 2.5, probe: 1, sun: 6 };
 
 interface HistorySample {
   t: number;
@@ -356,7 +365,7 @@ export class ObjectsManager {
       data.stretchAxis.push(state.rHat);
       data.stretchFactor.push(1 + this.tidalK * Math.pow(1 / state.rEmit, 3));
       data.color.push(color ?? obj.color);
-      const g4 = Math.pow(Math.max(state.g, 0), 4);
+      const g4 = Math.pow(Math.max(state.g, 0), 4) * (ghost ? 1 : TYPE_GLOW[obj.type]);
       data.intensity.push(visible ? (ghost ? intensityScale * Math.min(1, Math.max(0.25, state.g * state.g)) : g4) : 0);
       data.objectRadius.push(radius);
       data.kind.push(kind);

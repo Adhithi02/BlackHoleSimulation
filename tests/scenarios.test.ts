@@ -97,6 +97,7 @@ describe("Stage 4B scenarios", () => {
       "orbits-lab",
       "see-yourself",
       "throw-and-watch",
+      "feed-the-hole",
     ]);
     for (const scenario of scenarios) {
       expect(validateScenario(scenario), scenario.id).toEqual([]);

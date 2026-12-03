@@ -17,6 +17,7 @@
 
 #define AVATAR_HISTORY 40
 #define AVATAR_FLASHES 4
+#define AVATAR_IMAGES 2
 
 uniform vec3 uAvatarHistForward[AVATAR_HISTORY];
 uniform vec3 uAvatarHistUp[AVATAR_HISTORY];
@@ -30,8 +31,13 @@ uniform float uAvatarBlinkPeriod; // proper time
 uniform float uAvatarFlashAgo[AVATAR_FLASHES]; // proper time since each lamp flash (1e6 = none)
 uniform bool uAvatarLapTint;
 uniform float uPixelAngle; // radians per pixel (vertical), for the sub-pixel band glow
+uniform int uAvatarImageCount;
+uniform float uAvatarImageElevation[AVATAR_IMAGES];
+uniform float uAvatarImageCoordinateDelay[AVATAR_IMAGES];
+uniform float uAvatarImageProperDelay[AVATAR_IMAGES];
 
-const float AVATAR_EYE_Y = 0.70; // helmet centre in local units: the camera sits here
+const float AVATAR_EYE_Y = 0.70;
+const float AVATAR_EYE_Z = 0.24; // just outside the front of the helmet
 const float AVATAR_BOUND = 1.1;
 
 void avatarBasisAt(float delay, out vec3 forward, out vec3 up) {
@@ -149,9 +155,8 @@ vec3 shadePilot(vec3 p, vec3 viewLocal, int material, float g, float properDelay
     glow = vec3(0.85, 0.95, 1.0) * (0.15 + 3.5 * blink);
   }
   vec3 key = normalize(vec3(0.35, -1.0, 0.25)); // faint glow from the hole side
-  float diffuse = max(dot(n, key), 0.0) * 0.5 + max(dot(n, -viewLocal), 0.0) * 0.55 + 0.15;
-  // Kept below the bloom threshold so suit detail survives; the lights glow.
-  vec3 color = base * diffuse * vec3(0.55, 0.56, 0.6) + glow;
+  float diffuse = max(dot(n, key), 0.0) * 0.5 + max(dot(n, -viewLocal), 0.0) * 0.55 + 0.35;
+  vec3 color = base * diffuse * vec3(0.9, 0.92, 1.0) + glow;
   if (material == 1) {
     vec3 r = reflect(viewLocal, n);
     color += vec3(1.0, 0.85, 0.55) * pow(max(dot(r, key), 0.0), 24.0) * 1.2;
@@ -167,7 +172,7 @@ bool avatarHitSegment(vec3 a, vec3 b, float coordDelay, float properDelay, int l
   vec3 up;
   avatarBasisAt(coordDelay, forward, up);
   vec3 side = normalize(cross(up, forward)); // your left
-  vec3 origin = uCameraPos - up * (AVATAR_EYE_Y * uAvatarRadius);
+  vec3 origin = uCameraPos - up * (AVATAR_EYE_Y * uAvatarRadius) - forward * (AVATAR_EYE_Z * uAvatarRadius);
   vec3 da = (a - origin) / uAvatarRadius;
   vec3 db = (b - origin) / uAvatarRadius;
   vec3 la = vec3(dot(da, side), dot(da, up), dot(da, forward));
@@ -197,7 +202,79 @@ bool avatarHitSegment(vec3 a, vec3 b, float coordDelay, float properDelay, int l
 }
 
 // Is the point clear of every possible (delayed) pose of your body? The figure's bounding
-// sphere has radius 1.1·R around a centre 0.7·R from the eye, so all poses fit within 1.8·R.
+// sphere has radius 1.1·R around the offset eye.
 bool avatarOutside(vec3 point) {
-  return length(point - uCameraPos) > (AVATAR_EYE_Y + AVATAR_BOUND) * uAvatarRadius * 1.05;
+  float eyeOffset = length(vec2(AVATAR_EYE_Y, AVATAR_EYE_Z));
+  return length(point - uCameraPos) > (eyeOffset + AVATAR_BOUND) * uAvatarRadius * 1.05;
+}
+
+// Display enlarged portraits for lap images whose physical bands are too thin to resolve.
+bool avatarImageSprite(
+  vec2 screenPoint,
+  vec2 screenCenter,
+  float imageHeight,
+  float coordinateDelay,
+  float properDelay,
+  int lap,
+  vec3 imageDirection,
+  out vec3 color
+) {
+  color = vec3(0.0);
+  float imageWidth = imageHeight * 0.52;
+  vec2 local = (screenPoint - screenCenter) * vec2(0.96 / imageWidth, 1.9 / imageHeight);
+  if (abs(local.x) > 0.55 || abs(local.y) > 1.05) return false;
+
+  vec3 forward;
+  vec3 up;
+  avatarBasisAt(coordinateDelay, forward, up);
+  bool front = dot(forward, -imageDirection) > 0.0;
+  float zStep = front ? -1.0 : 1.0;
+  vec3 p = vec3(local, front ? 1.25 : -1.25);
+  for (int step = 0; step < 32; step++) {
+    int material;
+    float d = sdPilot(p, material);
+    if (d < 0.004) {
+      color = shadePilot(p, vec3(0.0, 0.0, zStep), material, 1.0, properDelay, lap);
+      return true;
+    }
+    p.z += zStep * max(d, 0.004);
+  }
+  return false;
+}
+
+bool avatarImageOverlay(vec2 screenPoint, vec3 radialDirection, out vec3 color) {
+  color = vec3(0.0);
+  if (uAvatarImageCount <= 0) return false;
+
+  vec3 cameraForward = normalize(uViewBasis * vec3(0.0, 0.0, -1.0));
+  vec3 horizontal = cameraForward - radialDirection * dot(cameraForward, radialDirection);
+  if (length(horizontal) < 1e-4) return false;
+  horizontal = normalize(horizontal);
+
+  float imageHeight = max(0.18, (1.7 * uAvatarRadius) / (230.0 * uProjection.y));
+  for (int i = 0; i < AVATAR_IMAGES; i++) {
+    if (i >= uAvatarImageCount) break;
+    float elevation = uAvatarImageElevation[i];
+    vec3 imageDirection = normalize(horizontal * cos(elevation) + radialDirection * sin(elevation));
+    vec3 centerCamera = transpose(uViewBasis) * imageDirection;
+    if (centerCamera.z >= -1e-4) continue;
+    vec2 center = (centerCamera.xy / -centerCamera.z) / uProjection;
+    center.x += (i == 0 ? -0.72 : 0.72) * imageHeight;
+
+    vec3 spriteColor;
+    if (avatarImageSprite(
+      screenPoint,
+      center,
+      imageHeight,
+      uAvatarImageCoordinateDelay[i],
+      uAvatarImageProperDelay[i],
+      i + 1,
+      imageDirection,
+      spriteColor
+    )) {
+      color = spriteColor;
+      return true;
+    }
+  }
+  return false;
 }

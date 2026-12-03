@@ -553,6 +553,13 @@ guided look-around, thrust note) in See Yourself and make it immersive. New feat
   in pixels, lap 1/2 delays (rs/c and real time at the selected hole), which side of you this view
   shows, lamp-flash countdown, guided-turn progress; ▶ lap 1 ◀ screen-edge markers.
 - Keys (See Yourself): U zoom 1/8/32/128×, P lamp flash, J guided turn, I lap labels.
+- Corrected the briefing's zoom steps: from the default 1× view, two U presses select 32×;
+  the third selects 128×. Moved the camera point from inside the solid helmet to just outside
+  the visor so returning rays can resolve the full astronaut instead of only a bright strip.
+  Raised the pilot's ambient shader illumination so its suit silhouette remains visible against
+  the dark photon-sphere band.
+- Added two enlarged, side-by-side SDF avatar portraits on the self-image band as an explicit
+  visual aid; the geodesic ray tracing is unchanged.
 
 ### Deviations / [APPROX]
 - AVATAR_RADIUS 0.06 → 0.15 rs (visual; the figure replaces the sphere). Band slope ~230 rad⁻¹, so

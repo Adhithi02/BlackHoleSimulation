@@ -22,6 +22,8 @@ export class Controls {
   leaving = false;
   /** Multiplies mouse-look sensitivity (1/zoom while the telescope is zoomed). */
   lookScale = 1;
+  /** [APPROX] White-hole universes push back instead of pulling in; see main.ts ejectThroughWhiteHole. */
+  repelHorizon = false;
 
   constructor(private canvas: HTMLCanvasElement, private camera: THREE.Camera) {
     canvas.addEventListener("click", () => this.requestPointerLock());
@@ -54,6 +56,16 @@ export class Controls {
 
   get right(): THREE.Vector3 {
     return new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion).normalize();
+  }
+
+  /**
+   * No static or freely-cruising observer can sit at or inside the horizon — FREECAM/HOVER are
+   * clamped to R_MIN_FREECAM as a result. Reaching that clamp means there is nothing left for
+   * this flight model to do: whatever happens next has to be a free-fall (see main.ts), the same
+   * way it is for every other way of crossing the horizon.
+   */
+  get atHorizon(): boolean {
+    return this.camera.position.length() <= R_MIN_FREECAM + 1e-4;
   }
 
   get up(): THREE.Vector3 {
@@ -156,6 +168,13 @@ export class Controls {
     this.velocity.set(0, 0, 0);
   }
 
+  /** Give the ship an instantaneous velocity (e.g. drift from a white-hole ejection) — decays
+   * at the normal flight-model rate, and any key press takes over immediately, so it reads as
+   * "thrown, but free to stop and look" rather than a cutscene the player can't interrupt. */
+  kick(velocity: THREE.Vector3): void {
+    this.velocity.copy(velocity);
+  }
+
   saveBookmark(): void {
     this.bookmarks.push({
       position: this.camera.position.clone(),
@@ -186,7 +205,9 @@ export class Controls {
       if (this.keys.has("KeyD")) direction.add(right);
       if (this.keys.has("KeyQ")) direction.sub(up);
       if (this.keys.has("KeyE")) direction.add(up);
-      if (this.keys.has("KeyR")) direction.add(radial);
+      // R is repurposed as "return to the home universe" while a white hole is repelling you
+      // (see main.ts) — suppressed here so it doesn't also fire outward thrust at the same time.
+      if (this.keys.has("KeyR") && !this.repelHorizon) direction.add(radial);
       if (this.keys.has("KeyF")) direction.sub(radial);
     }
 
@@ -210,6 +231,20 @@ export class Controls {
       const radialSpeed = this.velocity.dot(radial);
       if (radialSpeed > 0) this.velocity.addScaledVector(radial, -radialSpeed * factor);
       this.velocity.addScaledVector(radial, -factor * targetSpeed * dt * 2);
+    }
+
+    // Mirrors the outer play-boundary push-back above, but inward-facing and reversed: a white
+    // hole repels rather than pulling you past R_MIN_FREECAM, growing stronger as you approach.
+    const innerBoundaryEnd = 4;
+    if (this.repelHorizon && currentRadius < innerBoundaryEnd) {
+      const factor = THREE.MathUtils.clamp(
+        (innerBoundaryEnd - currentRadius) / (innerBoundaryEnd - R_MIN_FREECAM),
+        0,
+        1,
+      );
+      const radialSpeed = this.velocity.dot(radial);
+      if (radialSpeed < 0) this.velocity.addScaledVector(radial, -radialSpeed * factor);
+      this.velocity.addScaledVector(radial, factor * targetSpeed * dt * 2);
     }
 
     const radialVelocity = this.velocity.dot(radial);

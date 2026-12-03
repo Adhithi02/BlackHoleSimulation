@@ -1,3 +1,5 @@
+import type { ObjectType } from "../sim/objects";
+
 export type ObserverModeId = "FREECAM" | "HOVER" | "FREEFALL" | "ORBIT";
 export type ScenarioPanelId = "nav" | "penrose" | "lightcone" | "lensinglab" | "clocks";
 
@@ -39,6 +41,8 @@ export interface ScenarioDef {
     blackHole?: string;
     diskSpinSign?: 1 | -1;
     skyId?: string;
+    /** Throw-controls type selected when the scenario loads (defaults to "astronaut"). */
+    defaultObjectType?: ObjectType;
   };
   briefing: {
     intro: string;
