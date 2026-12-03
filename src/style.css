@@ -1,0 +1,506 @@
+html, body, #app {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: #000;
+}
+
+#app {
+  display: block;
+  cursor: crosshair;
+}
+
+.hud {
+  position: fixed;
+  left: 240px;
+  top: 14px;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: rgba(225, 238, 255, 0.92);
+  font: 14px/1.5 monospace;
+  text-shadow: 0 1px 3px #000, 0 0 8px #000;
+  pointer-events: none;
+  user-select: none;
+  white-space: pre-line;
+}
+
+.hud-help {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid rgba(180, 210, 245, 0.6);
+  border-radius: 50%;
+  background: rgba(8, 18, 32, 0.82);
+  color: #d8efff;
+  font: bold 13px monospace;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.hud-status {
+  position: fixed;
+  left: 240px;
+  top: 126px;
+  color: #ffd27a;
+  font: 12px monospace;
+  text-shadow: 0 1px 4px #000;
+  pointer-events: none;
+}
+
+.hud-warning {
+  position: fixed;
+  left: 50%;
+  bottom: 42px;
+  transform: translateX(-50%);
+  color: #ffd27a;
+  font: 13px monospace;
+  opacity: 0;
+  transition: opacity 120ms;
+  text-shadow: 0 1px 4px #000;
+  pointer-events: none;
+}
+
+.hud-warning.visible {
+  opacity: 1;
+}
+
+.disk-controls {
+  position: fixed;
+  top: 14px;
+  right: 16px;
+  width: 220px;
+  padding: 10px 12px;
+  color: rgba(225, 238, 255, 0.92);
+  background: rgba(3, 7, 16, 0.7);
+  border: 1px solid rgba(160, 190, 230, 0.25);
+  border-radius: 4px;
+  font: 12px/1.6 monospace;
+  text-shadow: 0 1px 3px #000;
+}
+
+.disk-controls strong {
+  display: block;
+  margin-bottom: 4px;
+  color: #ffc978;
+}
+
+.disk-controls label {
+  display: block;
+}
+
+.disk-controls input[type="range"] {
+  width: 100%;
+  accent-color: #ffb84d;
+}
+
+.nav-panel {
+  position: fixed;
+  left: 12px;
+  bottom: 12px;
+  width: 220px;
+  color: rgba(225, 238, 255, 0.92);
+  font: 10px/1.3 monospace;
+  pointer-events: auto;
+  user-select: none;
+  transform-origin: left bottom;
+}
+
+.nav-panel canvas {
+  display: block;
+}
+
+.nav-sensitivity {
+  display: block;
+  box-sizing: border-box;
+  padding: 3px 8px 6px;
+  background: rgba(4, 9, 18, 0.78);
+  border: 1px solid rgba(160, 190, 230, 0.28);
+  border-top: 0;
+  color: #9eacc1;
+}
+
+.nav-sensitivity input {
+  display: block;
+  width: 100%;
+  margin: 3px 0 0;
+  accent-color: #8ee4ff;
+}
+
+.hole-pointer {
+  position: fixed;
+  z-index: 5;
+  transform: translate(-50%, -50%);
+  color: #bce4ff;
+  font: 12px monospace;
+  text-align: center;
+  text-shadow: 0 1px 5px #000, 0 0 8px #000;
+  pointer-events: none;
+}
+
+.hole-pointer-arrow {
+  display: block;
+  color: #8edaff;
+  font-size: 25px;
+  line-height: 22px;
+}
+
+.hole-pointer-label {
+  white-space: nowrap;
+}
+
+.clocks-panel {
+  position: fixed;
+  right: 16px;
+  bottom: 14px;
+  min-width: 230px;
+  padding: 10px 12px;
+  border: 1px solid rgba(160, 190, 230, 0.3);
+  border-radius: 4px;
+  background: rgba(4, 9, 18, 0.82);
+  color: #d8e5f7;
+  font: 11px/1.6 monospace;
+  text-shadow: 0 1px 3px #000;
+}
+
+.clocks-panel strong {
+  display: block;
+  margin-bottom: 4px;
+  color: #8ee4ff;
+}
+
+.clock-ratio {
+  margin: 3px 0 8px;
+  color: #ffc978;
+}
+
+.clock-warp {
+  margin: 0 0 8px;
+  color: #9fd8ff;
+  white-space: pre-line;
+}
+
+.clock-presets {
+  display: flex;
+  gap: 4px;
+}
+
+.clock-presets button {
+  flex: 1 1 0;
+  padding: 4px 2px;
+  border: 1px solid rgba(160, 190, 230, 0.3);
+  background: rgba(10, 21, 36, 0.9);
+  color: #cbd9eb;
+  font: 9px monospace;
+  cursor: pointer;
+}
+
+.clock-presets button.active {
+  border-color: #ffc978;
+  color: #ffc978;
+  background: rgba(80, 52, 18, 0.55);
+}
+
+.scenario-overlay {
+  position: fixed;
+  z-index: 20;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(0, 3, 10, 0.78);
+  color: #e3edf9;
+  font: 14px/1.55 system-ui, sans-serif;
+}
+
+.scenario-overlay[hidden],
+.clocks-panel[hidden],
+.disk-controls[hidden],
+.nav-panel[hidden],
+.hole-pointer[hidden] {
+  display: none;
+}
+
+.scenario-card,
+.pause-card {
+  box-sizing: border-box;
+  width: min(100%, 560px);
+  max-height: min(90vh, 760px);
+  overflow: auto;
+  padding: 26px 30px;
+  border: 1px solid rgba(160, 195, 235, 0.38);
+  border-radius: 8px;
+  background: linear-gradient(145deg, rgba(14, 25, 42, 0.98), rgba(4, 9, 18, 0.98));
+  box-shadow: 0 20px 70px rgba(0, 0, 0, 0.65);
+}
+
+.scenario-card h1,
+.pause-card h1 {
+  margin: 0 0 4px;
+  color: #fff;
+  font-size: 25px;
+}
+
+.scenario-summary {
+  margin: 0 0 18px;
+  color: #8edaff;
+}
+
+.scenario-list h2 {
+  margin: 16px 0 4px;
+  color: #ffc978;
+  font-size: 14px;
+}
+
+.scenario-list ul {
+  margin: 4px 0;
+  padding-left: 20px;
+}
+
+.scenario-list li {
+  margin: 3px 0;
+}
+
+.scenario-primary,
+.scenario-choice {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+  padding: 10px 14px;
+  border: 1px solid rgba(160, 190, 230, 0.4);
+  border-radius: 4px;
+  background: rgba(13, 30, 50, 0.9);
+  color: #e3edf9;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.scenario-primary {
+  margin-top: 20px;
+  border-color: #7bcdf2;
+  background: #164363;
+  text-align: center;
+  font-weight: 650;
+}
+
+.scenario-choice:hover,
+.scenario-primary:hover {
+  background: #225a7b;
+}
+
+.throw-controls {
+  position: fixed;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 260px;
+  padding: 10px 12px;
+  color: rgba(225, 238, 255, 0.92);
+  background: rgba(3, 7, 16, 0.7);
+  border: 1px solid rgba(160, 190, 230, 0.25);
+  border-radius: 4px;
+  font: 11px/1.6 monospace;
+  text-shadow: 0 1px 3px #000;
+}
+
+.throw-controls[hidden] {
+  display: none;
+}
+
+.throw-controls strong {
+  display: block;
+  margin-bottom: 4px;
+  color: #ffc978;
+}
+
+.throw-controls .throw-row {
+  margin: 2px 0;
+}
+
+.pip-label {
+  position: fixed;
+  right: 16px;
+  color: #9fd8ff;
+  font: 12px monospace;
+  text-shadow: 0 1px 3px #000;
+  pointer-events: none;
+}
+
+.throw-controls .throw-readout {
+  margin-top: 6px;
+  color: #9fd8ff;
+  white-space: pre-line;
+}
+
+.throw-controls .throw-readout:empty {
+  display: none;
+}
+
+.throw-controls button {
+  margin-top: 4px;
+  padding: 3px 6px;
+  border: 1px solid rgba(160, 190, 230, 0.4);
+  background: rgba(13, 30, 50, 0.9);
+  color: #e3edf9;
+  font: inherit;
+  cursor: pointer;
+}
+
+.throw-power {
+  height: 8px;
+  margin: 4px 0;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(160, 190, 230, 0.3);
+}
+
+.throw-power-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #7bffb0, #ffc978, #ff6b6b);
+  transition: width 60ms linear;
+}
+
+.tidal-vignette {
+  position: fixed;
+  z-index: 4;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0) 45%, rgba(40, 0, 10, 0.85) 100%);
+  transition: opacity 80ms linear;
+}
+
+.singularity-overlay {
+  position: fixed;
+  z-index: 30;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #000;
+  color: #ffd27a;
+  font: 15px/1.6 monospace;
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 400ms ease;
+}
+
+.singularity-overlay.visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (max-width: 700px) {
+  .hud {
+    left: 230px;
+    font-size: 11px;
+  }
+
+  .disk-controls {
+    width: 180px;
+    right: 8px;
+  }
+
+  .clocks-panel {
+    right: 8px;
+    bottom: 8px;
+    min-width: 200px;
+  }
+}
+
+/* Immersion: while flying (mouse captured) the panels fade back; hover/menus restore them. */
+.hud, .disk-controls, .nav-panel, .throw-controls, .clocks-panel, .pip-label {
+  transition: opacity 400ms ease;
+}
+
+body.flying .hud,
+body.flying .disk-controls,
+body.flying .nav-panel,
+body.flying .throw-controls,
+body.flying .clocks-panel {
+  opacity: 0.4;
+}
+
+/* DISK developer controls start collapsed; click the title to expand. */
+.disk-controls strong {
+  cursor: pointer;
+  user-select: none;
+}
+
+.disk-controls.collapsed {
+  width: auto;
+}
+
+.disk-controls.collapsed .disk-body {
+  display: none;
+}
+
+/* SELF VIEW panel (See Yourself) */
+.self-view-panel {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  width: 380px;
+  padding: 10px 12px;
+  color: rgba(225, 238, 255, 0.92);
+  background: rgba(3, 7, 16, 0.72);
+  border: 1px solid rgba(160, 190, 230, 0.25);
+  border-radius: 4px;
+  font: 11px/1.5 monospace;
+  text-shadow: 0 1px 3px #000;
+  transition: opacity 400ms ease;
+}
+
+.self-view-panel strong {
+  display: block;
+  margin-bottom: 4px;
+  color: #ffc978;
+}
+
+.self-view-slider input {
+  width: 100%;
+  accent-color: #ffb84d;
+}
+
+.self-view-ticks {
+  display: flex;
+  justify-content: space-between;
+  opacity: 0.6;
+  font-size: 10px;
+}
+
+.self-view-readout {
+  margin: 6px 0;
+  white-space: pre-wrap;
+}
+
+.self-view-keys {
+  opacity: 0.7;
+  font-size: 10px;
+}
+
+body.flying .self-view-panel {
+  opacity: 0.55;
+}
+
+.self-band-markers {
+  position: fixed;
+  left: 0;
+  right: 0;
+  height: 0;
+  pointer-events: none;
+  font: 11px monospace;
+  color: rgba(255, 201, 120, 0.85);
+  text-shadow: 0 1px 3px #000;
+}
+
+.self-band-markers span {
+  position: absolute;
+  top: -8px;
+}
+
+.self-band-markers .left { left: 6px; }
+.self-band-markers .right { right: 6px; }
