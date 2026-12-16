@@ -35,6 +35,7 @@ uniform int uAvatarImageCount;
 uniform float uAvatarImageElevation[AVATAR_IMAGES];
 uniform float uAvatarImageCoordinateDelay[AVATAR_IMAGES];
 uniform float uAvatarImageProperDelay[AVATAR_IMAGES];
+uniform float uAvatarImageAngle[AVATAR_IMAGES]; // true angular height of the whole body in the image (rad)
 
 const float AVATAR_EYE_Y = 0.70;
 const float AVATAR_EYE_Z = 0.24; // just outside the front of the helmet
@@ -251,15 +252,22 @@ bool avatarImageOverlay(vec2 screenPoint, vec3 radialDirection, out vec3 color) 
   if (length(horizontal) < 1e-4) return false;
   horizontal = normalize(horizontal);
 
-  float imageHeight = max(0.18, (1.7 * uAvatarRadius) / (230.0 * uProjection.y));
   for (int i = 0; i < AVATAR_IMAGES; i++) {
     if (i >= uAvatarImageCount) break;
+    // Physical size: the image's real angular height, no enlargement. Until it spans enough
+    // pixels to show a body (needs the telescope zoom, or being near the photon sphere where the
+    // band is thickest) only the ray-traced band and its glow are drawn — you can't see your whole
+    // body in a sub-pixel sliver.
+    float imageAngle = uAvatarImageAngle[i];
+    if (imageAngle < 14.0 * uPixelAngle) continue;
+    float imageHeight = imageAngle / uProjection.y;
     float elevation = uAvatarImageElevation[i];
     vec3 imageDirection = normalize(horizontal * cos(elevation) + radialDirection * sin(elevation));
     vec3 centerCamera = transpose(uViewBasis) * imageDirection;
     if (centerCamera.z >= -1e-4) continue;
     vec2 center = (centerCamera.xy / -centerCamera.z) / uProjection;
-    center.x += (i == 0 ? -0.72 : 0.72) * imageHeight;
+    // A single portrait stays centred on its band; two (lap labels on) sit side by side.
+    if (uAvatarImageCount > 1) center.x += (i == 0 ? -0.72 : 0.72) * imageHeight;
 
     vec3 spriteColor;
     if (avatarImageSprite(

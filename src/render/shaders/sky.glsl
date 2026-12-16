@@ -16,6 +16,10 @@ uniform float uDiskT0;
 uniform float uDiskBrightness;
 uniform float uDiskSpinSign;
 uniform float uDiskTime;
+uniform float uHoleSpin;      // a*: scales the pattern rotation only, spacetime stays Schwarzschild [APPROX]
+uniform float uTdeBoost;      // extra accretion over the quiet rate (0 = no flare)
+uniform float uTdeRc;         // debris circularisation radius (rs)
+uniform vec3 uTdeImpactDir;   // direction from the hole to where the star was torn apart
 uniform bool uDiskGrav;
 uniform bool uDiskDoppler;
 uniform bool uDiskEnabled;
@@ -160,6 +164,23 @@ vec3 twinkleStars(vec3 sky, vec3 skyDirection) {
   return sky * mix(1.0, 1.0 + 0.55 * wave, starMask);
 }
 
+// Novikov-Thorne flux shape S(rho)/S_MAX, S = Q/rho^3 [EXACT, see physics/accretion.ts]. Q has a
+// double zero at rho = 3 and the closed form cancels badly in float32 there, so close to the ISCO
+// a polynomial fit of Q/(rho-3)^2 (error < 1e-5) is used instead.
+float ntShape(float rho) {
+  if (rho <= 3.0) return 0.0;
+  float q;
+  float d = rho - 3.0;
+  if (d < 0.4) {
+    q = d * d * (0.11111016 + d * (-0.11721480 + d * (0.09829875 + d * (-0.06912613 + d * 0.02993867))));
+  } else {
+    float x = sqrt(2.0 * rho);
+    float numerator = x - 2.4494897 + 0.8660254 * log((0.17157288 * (x + 1.7320508)) / (x - 1.7320508));
+    q = numerator / (x * (1.0 - 1.5 / rho));
+  }
+  return max(q, 0.0) / (rho * rho * rho) / 9.167158e-4;
+}
+
 vec4 diskEmission(
   float hitU,
   float hitW,
@@ -184,12 +205,37 @@ vec4 diskEmission(
   float doppler = uDiskDoppler ? gamma * (1.0 - dot(gasVelocity, photonForward)) : 1.0;
   float g = gravitational / max(1e-4, epsilon * doppler);
 
-  float omega = sqrt(1.0 / (2.0 * radius * radius * radius));
-  vec2 polar = vec2(dot(hitPosition, vec3(1.0, 0.0, 0.0)), dot(hitPosition, vec3(0.0, 0.0, 1.0)));
-  float turbulenceValue = 0.7 + 0.6 * turbulence(polar * 0.9 + vec2(omega * uDiskTime, omega * uDiskTime * 0.63));
-  // Shape of the T0·(r/rIn)^(-3/4) profile; T0 (kelvin) comes from the selected black hole.
-  // Brightness uses the shape only (auto-exposure), colour uses the real temperature.
-  float temperatureShape = pow(radius / uDiskRIn, -0.75) * turbulenceValue;
+  // Pattern angular velocity 2/((2r)^1.5 + s a*): Schwarzschild at a* = 0 [APPROX: spin changes
+  // the pattern rate only; gas velocity and redshift stay Schwarzschild].
+  float omega = 2.0 / (pow(2.0 * radius, 1.5) + uDiskSpinSign * uHoleSpin);
+  // Gas pattern in the disk plane, carried round the hole at the local Keplerian rate omega(r)
+  // (inner gas laps the outer: the pattern shears), in the same sense as the gas velocity.
+  vec3 planeU = normalize(abs(uDiskAxis.y) < 0.99 ? cross(vec3(0.0, 1.0, 0.0), uDiskAxis) : cross(vec3(1.0, 0.0, 0.0), uDiskAxis));
+  vec3 planeV = cross(uDiskAxis, planeU);
+  float spinAngle = -uDiskSpinSign * omega * uDiskTime;
+  float cs = cos(spinAngle);
+  float sn = sin(spinAngle);
+  vec2 inPlane = vec2(dot(hitPosition, planeU), dot(hitPosition, planeV));
+  vec2 polar = vec2(cs * inPlane.x - sn * inPlane.y, sn * inPlane.x + cs * inPlane.y);
+  float turbulenceValue = 0.7 + 0.6 * turbulence(polar * 0.9);
+  // Temperature relative to the peak of the Novikov-Thorne profile (T ~ F^(1/4)); T0 (kelvin) is
+  // that peak and comes from the selected black hole. Brightness uses the shape only
+  // (auto-exposure), colour uses the real temperature.
+  // A tidal-disruption flare adds uTdeBoost x the quiet flux inside the debris ring radius (falling
+  // off outside it) plus a hot arc starting at the impact azimuth and trailing downstream.
+  float tdeRing = radius <= uTdeRc ? 1.0 : exp(-(radius - uTdeRc) / (0.25 * uTdeRc));
+  float shape = ntShape(radius);
+  float flux = shape * (1.0 + uTdeBoost * tdeRing);
+  if (uTdeBoost > 0.0) {
+    vec3 impactInPlane = uTdeImpactDir - dot(uTdeImpactDir, uDiskAxis) * uDiskAxis;
+    float impactAz = atan(dot(impactInPlane, planeV), dot(impactInPlane, planeU));
+    float hitAz = atan(dot(hitPosition, planeV), dot(hitPosition, planeU));
+    float dAz = mod(uDiskSpinSign * (hitAz - impactAz), 6.2831853);
+    float ringWidth = 0.1 * uTdeRc;
+    float radial2 = (radius - uTdeRc) / ringWidth;
+    flux += 0.5 * uTdeBoost * ntShape(uTdeRc) * exp(-dAz / 1.5) * exp(-radial2 * radial2);
+  }
+  float temperatureShape = pow(max(flux, 0.0), 0.25) * turbulenceValue;
   float temperature = clamp(0.75 * temperatureShape, 0.0, 1.0);
   float intensity = uDiskBrightness * pow(max(g, 0.0), 4.0) * (0.25 + 0.75 * temperature);
   float innerFade = smoothstep(uDiskRIn, uDiskRIn + 0.35, radius);
@@ -198,8 +244,19 @@ vec4 diskEmission(
   // highlights). Previously intensity was applied to both, leaving the disk ~5% bright.
   float alpha = clamp((0.45 + 0.45 * temperature) * innerFade * outerFade, 0.0, 0.92);
   float shiftedLevel = clamp(g * temperature, 0.0, 1.0);
-  vec3 color = blackbodyKelvin(g * uDiskT0 * temperatureShape) * (0.55 + 0.45 * shiftedLevel);
-  return vec4(color * intensity * 1.6, alpha);
+  // Display colour [APPROX]: the real disk temperatures (1e5–1e7 K for Sgr A* / Cygnus X-1) all
+  // clip to the same blue-white, hiding the radial and Doppler colour shifts. Compress the peak
+  // logarithmically (hotter holes read bluer) and apply the local ratio g·shape as a power
+  // law, so the disk grades from orange outside to blue-white inside and the approaching side
+  // (g > 1) is bluer than the receding side.
+  float peakK = 4500.0 + 2500.0 * log(max(uDiskT0, 1000.0) / 10000.0) / 2.302585;
+  float displayK = clamp(peakK * pow(max(g * temperatureShape, 0.05), 0.7), 1800.0, 40000.0);
+  vec3 color = blackbodyKelvin(displayK) * (0.55 + 0.45 * shiftedLevel);
+  // Soft-knee the HDR level (≈ x for dim gas, saturating near 1.3) so bright, beamed gas keeps its
+  // hue instead of clipping every channel to white; bloom still picks up the highlights.
+  float level = intensity * 1.6;
+  level = 1.3 * level / (1.0 + level);
+  return vec4(color * level, alpha);
 }
 
 vec3 renderPixel(vec2 p) {

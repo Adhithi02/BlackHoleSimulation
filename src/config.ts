@@ -9,6 +9,20 @@ export const DISK = {
   inclinationDeg: 75,
   T0: 12000,
   spinSign: 1,
+  /** Largest disk radius actually drawn (rs); real disks are far bigger (see BlackHolePreset.diskOuterRs). */
+  renderMaxRs: 15, // drawn radius cap (the original disk size); a wider disk hides thrown objects from the start distance
+} as const;
+
+/**
+ * Tidal disruption event feeding the disk [APPROX]. The real fallback time (months) is shown as a
+ * time-lapse: t_min lasts `displayTminSim` sim time units (rs/c); fallback is capped at
+ * `eddingtonCap` x Eddington; the extra flux fades into the quiet disk below `endBoost`.
+ */
+export const TDE = {
+  displayTminSim: 20,
+  eddingtonCap: 1,
+  ringWidthFrac: 0.25,
+  endBoost: 1e-3,
 } as const;
 
 export const QUALITY = {
@@ -32,6 +46,13 @@ export interface BlackHolePreset {
   massSolar: number;
   distanceLy: number;
   eddingtonRatio: number;
+  /** Dimensionless spin a* of the hole. Literature values, uncertain; only the disk's pattern rotation uses it [APPROX]. */
+  spin: number;
+  /** Physical outer edge of the disk in rs [APPROX, order of magnitude] (AGN-like presets). */
+  diskOuterRs?: number;
+  /** Binary companion (Cygnus X-1): sets the outer disk through the Roche lobe. */
+  companionMassSolar?: number;
+  orbitalPeriodDays?: number;
   note: string;
 }
 
@@ -42,6 +63,8 @@ export const BLACK_HOLES: readonly BlackHolePreset[] = [
     massSolar: 4.3e6,
     distanceLy: 26_700,
     eddingtonRatio: 0.1,
+    spin: 0.9,
+    diskOuterRs: 1e3,
     note: "Milky Way centre (GRAVITY / EHT 2022)",
   },
   {
@@ -50,6 +73,8 @@ export const BLACK_HOLES: readonly BlackHolePreset[] = [
     massSolar: 6.5e9,
     distanceLy: 55e6,
     eddingtonRatio: 0.1,
+    spin: 0.9,
+    diskOuterRs: 1e4,
     note: "first imaged black hole (EHT 2019)",
   },
   {
@@ -58,6 +83,9 @@ export const BLACK_HOLES: readonly BlackHolePreset[] = [
     massSolar: 21.2,
     distanceLy: 7_240,
     eddingtonRatio: 0.02,
+    spin: 0.998,
+    companionMassSolar: 40.6,
+    orbitalPeriodDays: 5.5998,
     note: "stellar-mass X-ray binary (Miller-Jones et al. 2021)",
   },
 ];

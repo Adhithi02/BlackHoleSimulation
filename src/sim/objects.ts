@@ -7,6 +7,7 @@ import {
   maxProperTimeStep,
   rk4Step,
 } from "../physics/timelike";
+import { bodyTidalRadiusRs, sunDisruption } from "../physics/scale";
 import { rStar } from "../physics/tortoise";
 import { add, cross, dot, f, length, normalize, scale, subtract, Vec3 } from "../physics/units";
 import { DTDTAU_CLAMP } from "../config";
@@ -23,7 +24,23 @@ export const KIND_GHOST = 2;
 // A real Sun at Cygnus X-1 (rs ≈ 300 km) would be ~2300 rs across, far bigger than the hole
 // itself — not something this point-tracer could render as a disrupted body. `sun` is a visual
 // stand-in sized to actually show tidal stretching against the hole, not a to-scale star.
-const TYPE_RADIUS: Record<ObjectType, number> = { astronaut: FIGURE.halfHeight, rock: 0.05, star: 0.15, probe: 0.03, sun: 2.2 };
+const TYPE_RADIUS: Record<ObjectType, number> = { astronaut: FIGURE.halfHeight, rock: 0.05, star: 0.15, probe: 0.03, sun: 0.45 };
+// The sun's radius and tidal radius come from the selected hole's mass (ObjectsManager.sunRadius /
+// sunTidalRadius, from physics/scale.ts `sunDisruption`). It is stretched by s = 1 + (r_t/r)³
+// [APPROX]: s = 2 at its tidal radius, far outside the horizon, so the tearing is visible well
+// before contact. The streak is capped, and clipped so it never extends past the horizon.
+const MAX_STRETCH = 12;
+
+/**
+ * Real size and the head-to-foot tidal acceleration each body tolerates before it fails (Earth g)
+ * [APPROX: stand-in for structural strength]. Its tidal radius follows from the hole's mass
+ * (physics/scale.ts `bodyTidalRadiusRs`); drawn sizes stay oversized for visibility.
+ */
+const BODY_SPECS: Partial<Record<ObjectType, { lengthM: number; critG: number }>> = {
+  astronaut: { lengthM: 2, critG: 50 }, // a person: tens of g along the body
+  rock: { lengthM: 0.5, critG: 700 }, // tensile strength ~10 MPa over density ~3000 kg/m³
+  probe: { lengthM: 1, critG: 200 }, // spacecraft structure
+};
 const TYPE_COLOR: Record<ObjectType, Vec3> = {
   astronaut: [1, 1, 1],
   rock: [0.55, 0.5, 0.45],
@@ -65,6 +82,18 @@ export interface ThrownObject {
   alive: boolean;
   /** Spin about the radial axis, radians per unit of the object's proper time. */
   spinRate: number;
+  /** Set once a sun has been reported to the disruption queue (it crosses r_t only once). */
+  disrupted?: boolean;
+}
+
+/** A sun crossing its tidal radius outside the horizon: the start of a tidal disruption event. */
+export interface DisruptionEvent {
+  id: number;
+  E: number;
+  L: number;
+  /** Radius where it was torn apart (rs) and the unit vector from the hole to that point. */
+  r: number;
+  direction: Vec3;
 }
 
 /** What the ship sees of an object right now (its delayed image). */
@@ -155,6 +184,34 @@ let nextId = 1;
 export class ObjectsManager {
   objects: ThrownObject[] = [];
   tidalK = TIDAL_K;
+  /** Sun radius and tidal radius (rs) for the selected hole; set via setSun(). */
+  sunRadius: number = TYPE_RADIUS.sun;
+  sunTidalRadius = 4;
+
+  /** Tidal override K from the tidal-preset buttons / scenario; null = real physics per body. */
+  tidalKOverride: number | null = null;
+  private disruptions: DisruptionEvent[] = [];
+  private bodyTidalRadius: Partial<Record<ObjectType, number>> = {};
+
+  /** Derive the sun's size and every body's tidal-failure radius from the hole's mass. */
+  setHole(massSolar: number): void {
+    const sun = sunDisruption(massSolar);
+    this.setSun(sun.radiusRs, sun.tidalRadiusRs);
+    this.bodyTidalRadius = {};
+    for (const [type, spec] of Object.entries(BODY_SPECS) as Array<[ObjectType, { lengthM: number; critG: number }]>) {
+      this.bodyTidalRadius[type] = bodyTidalRadiusRs(massSolar, spec.lengthM, spec.critG);
+    }
+  }
+
+  setSun(radiusRs: number, tidalRadiusRs: number): void {
+    this.sunRadius = radiusRs;
+    this.sunTidalRadius = tidalRadiusRs;
+  }
+
+  /** Drawn radius for a type (the sun's depends on the black hole). */
+  radiusFor(type: ObjectType): number {
+    return type === "sun" ? this.sunRadius : TYPE_RADIUS[type];
+  }
 
   spawn(position: Vec3, throwDirection: Vec3, shipVelocity: Vec3, throwSpeed: number, type: ObjectType): ThrownObject {
     const r = length(position);
@@ -172,7 +229,7 @@ export class ObjectsManager {
     const obj: ThrownObject = {
       id: nextId++,
       type,
-      radius: TYPE_RADIUS[type],
+      radius: this.radiusFor(type),
       color: TYPE_COLOR[type],
       E,
       L,
@@ -240,6 +297,23 @@ export class ObjectsManager {
     return { position: scale(rHat, r), velocity, insideHorizon: inside, killingE: obj.E, rDot: obj.rDot };
   }
 
+  /** Disruption events queued since the last call (suns that crossed r_t with r > 1). */
+  drainDisruptions(): DisruptionEvent[] {
+    const out = this.disruptions;
+    this.disruptions = [];
+    return out;
+  }
+
+  private checkDisruption(obj: ThrownObject): void {
+    if (obj.type !== "sun" || obj.disrupted || obj.crossedHorizon) return;
+    if (obj.r > this.sunTidalRadius || obj.r <= 1) return;
+    obj.disrupted = true;
+    const direction = normalize(
+      add(scale(obj.e1, Math.cos(obj.phi)), scale(obj.e2, Math.sin(obj.phi))),
+    );
+    this.disruptions.push({ id: obj.id, E: obj.E, L: obj.L, r: obj.r, direction });
+  }
+
   step(dtSim: number): void {
     for (const obj of this.objects) {
       if (!obj.alive || dtSim <= 0) continue;
@@ -264,6 +338,7 @@ export class ObjectsManager {
             obj.history = obj.history.filter((_, index) => index % 2 === 0);
           }
         }
+        this.checkDisruption(obj);
         if (obj.r <= 0.02) {
           obj.alive = false;
           break;
@@ -353,17 +428,36 @@ export class ObjectsManager {
       color?: Vec3,
     ): void => {
       const visible = state.g > 0.02;
+      // Tidal strength K/r³. Real bodies: r_t³, where r_t is the radius at which tides reach what
+      // the body tolerates (the sun/star: its own gravity), so s = 2 at r_t. Ghost trail markers and
+      // the tidal-preset buttons use the plain visual K.
+      const bodyRt = obj.type === "sun" || obj.type === "star" ? this.sunTidalRadius : this.bodyTidalRadius[obj.type];
+      const useBody = !ghost && this.tidalKOverride === null && bodyRt !== undefined;
+      const isSun = !ghost && obj.type === "sun";
+      const clipStreak = useBody || isSun;
+      const effectiveK = useBody ? Math.pow(bodyRt as number, 3) : isSun ? Math.pow(this.sunTidalRadius, 3) : (this.tidalKOverride ?? this.tidalK);
       // The tumble runs on the clock you see, so it freezes with the image; tides lock it
       // feet-first as they grow.
       const basis = figureBasis(
         state.rHat,
         state.phiHat,
         Math.PI / 2 + obj.spinRate * state.sample.tau,
-        tidalAlignment(this.tidalK, state.rEmit),
+        tidalAlignment(effectiveK, state.rEmit),
       );
-      data.position.push(state.position);
+      let position = state.position;
+      let stretch = 1 + effectiveK * Math.pow(1 / state.rEmit, 3);
+      if (clipStreak) {
+        // Keep the streak outside the horizon: its near end stops at r = 1 (the part already
+        // swallowed is gone), so it runs from the horizon outward instead of through the hole.
+        const sRaw = Math.min(MAX_STRETCH, stretch);
+        const near = Math.max(state.rEmit - radius * sRaw, 1.0);
+        const far = state.rEmit + radius * sRaw;
+        position = scale(state.rHat, (near + far) / 2);
+        stretch = Math.max(1, (far - near) / (2 * radius));
+      }
+      data.position.push(position);
       data.stretchAxis.push(state.rHat);
-      data.stretchFactor.push(1 + this.tidalK * Math.pow(1 / state.rEmit, 3));
+      data.stretchFactor.push(stretch);
       data.color.push(color ?? obj.color);
       const g4 = Math.pow(Math.max(state.g, 0), 4) * (ghost ? 1 : TYPE_GLOW[obj.type]);
       data.intensity.push(visible ? (ghost ? intensityScale * Math.min(1, Math.max(0.25, state.g * state.g)) : g4) : 0);

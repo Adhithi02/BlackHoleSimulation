@@ -575,3 +575,25 @@ guided look-around, thrust note) in See Yourself and make it immersive. New feat
   90° with the clock paused, resumed at 4×; image switched between 15.45 and 17.71 sim units
   (predicted 16.32). Lamp flash seen returning in the band.
   Real-display smoothness, audio and the slider by mouse NOT verified — please play-test.
+
+## Accretion physics update
+
+- `physics/accretion.ts` (new): exact Novikov-Thorne Schwarzschild flux shape Q/rho^3 (peak 4.7755 rs),
+  `diskOmega` (spin-dependent pattern rate), `kerrIscoRs` (display only), debris circularisation
+  radius and pericenter. `sky.glsl` `diskEmission` now uses the NT shape (polynomial near rho = 3 for
+  float32) instead of (r/rIn)^-0.75; displayK/peakK/soft-knee colour mapping untouched.
+- `scale.ts`: `thinDiskPeakTemperature` is now exact NT (0.813x the old value: Sgr A* ~1.54e5 K,
+  M87* ~2.47e4 K, Cyg X-1 ~2.19e6 K); added accretion/Eddington rates, TDE fallback time, Eggleton lobe.
+- Spin presets (literature, uncertain): Sgr A* 0.9, M87* 0.9, Cyg X-1 0.998. [APPROX] only the pattern
+  angular velocity 2/((2rho)^1.5 + s a*) uses it; gas velocity, redshift, ISCO (3 rs) stay Schwarzschild.
+- Disk radius: drawn radius = min(physical, DISK.renderMaxRs = 40). Physical: 0.9 x Eggleton lobe for
+  Cyg X-1 (~1.7e5 rs); Sgr A* 1e3 rs, M87* 1e4 rs are order-of-magnitude [APPROX]. Previously fixed 15 rs.
+- TDE (`sim/tde.ts`, `objects.drainDisruptions`): a sun crossing its tidal radius with r > 1 queues a
+  disruption; debris circularises at r_c = L^2 + sqrt(L^4 - 3L^2) (no flare if L^2 < 3 or plunge). [APPROX]
+  fallback t^-5/3 capped at Eddington, t_min shown as a 20 sim-unit time-lapse, runs on sim time, single
+  slot; shader flare = shape*(1 + boost*ring) plus a downstream-decaying hot arc at the impact azimuth
+  (fixed in space).
+- Tests: 91 (was 73): accretion.test.ts, tde.test.ts, scale additions. `tsc -b`, `vitest run`, `npm run build` PASS.
+  Headless Chrome (D3D11): shader compiles, only pre-existing X4000 warnings; flare appearance and the
+  wider 40 rs disk look NOT play-tested.
+

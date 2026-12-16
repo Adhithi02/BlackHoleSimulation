@@ -541,3 +541,12 @@ body.flying .self-view-panel {
 
 .self-band-markers .left { left: 6px; }
 .self-band-markers .right { right: 6px; }
+
+.object-markers { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
+.object-marker {
+  position: absolute;
+  transform: translate(-50%, -140%);
+  font: 12px/1.2 monospace;
+  white-space: nowrap;
+  text-shadow: 0 0 3px #000, 0 0 6px #000;
+}

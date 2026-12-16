@@ -3,7 +3,9 @@ import { BLACK_HOLES } from "../src/config";
 import {
   blackHoleOrDefault,
   formatDuration,
+  rocheLobeEggleton,
   rsMeters,
+  tdeFallbackTime,
   thinDiskPeakTemperature,
   tidalG,
   tidalStretchK,
@@ -40,6 +42,34 @@ describe("black hole physical scale", () => {
     expect(sgr).toBeGreaterThan(1e5);
     expect(sgr).toBeLessThan(5e5);
     expect(thinDiskPeakTemperature(1e4, 0.1) / thinDiskPeakTemperature(1e8, 0.1)).toBeCloseTo(10, 6);
+  });
+
+  it("Novikov-Thorne peak temperature is 0.813x the old power-law-profile value", () => {
+    const G = 6.6743e-11;
+    const C = 299_792_458;
+    const oldT = (massSolar: number, ratio: number): number => {
+      const m = massSolar * 1.98892e30;
+      const rIn = 3 * rsMeters(massSolar);
+      const eta = 1 - Math.sqrt(8 / 9);
+      const mDot = (ratio * 1.2572e31 * massSolar) / (eta * C * C);
+      return ((3 * G * m * mDot) / (8 * Math.PI * 5.670374e-8 * rIn ** 3)) ** 0.25 * 0.48804;
+    };
+    for (const [m, r] of [[4.3e6, 0.1], [6.5e9, 0.1], [21.2, 0.02]] as const) {
+      expect(thinDiskPeakTemperature(m, r) / oldT(m, r)).toBeCloseTo(0.813, 3);
+    }
+    expect(thinDiskPeakTemperature(4.3e6, 0.1) / 1.54e5).toBeCloseTo(1, 1);
+    expect(thinDiskPeakTemperature(6.5e9, 0.1) / 2.47e4).toBeCloseTo(1, 1);
+    expect(thinDiskPeakTemperature(21.2, 0.02) / 2.19e6).toBeCloseTo(1, 1);
+  });
+
+  it("TDE fallback time: Sgr A* ~85 days, scales as M^(1/2)", () => {
+    expect(tdeFallbackTime(4.3e6) / 86400).toBeCloseTo(84.9, 0);
+    expect(tdeFallbackTime(4e6) / tdeFallbackTime(1e6)).toBeCloseTo(2, 6);
+  });
+
+  it("Eggleton Roche lobe of Cygnus X-1's hole is ~1.9e5 rs", () => {
+    const rl = rocheLobeEggleton(21.2, 40.6, 5.5998);
+    expect(rl / 1.89e5).toBeCloseTo(1, 1);
   });
 
   it("presets are valid and default falls back to Sgr A*", () => {

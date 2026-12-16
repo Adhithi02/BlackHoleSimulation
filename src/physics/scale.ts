@@ -2,7 +2,8 @@
 // units (G = c = 1, rs = 1, time in rs/c); these helpers convert to SI for display and
 // derive the mass-dependent inputs (tidal stretch K, disk temperature T0).
 
-import { BLACK_HOLES, DEFAULT_BLACK_HOLE_ID, type BlackHolePreset } from "../config";
+import { BLACK_HOLES, DEFAULT_BLACK_HOLE_ID, DISK, TDE, type BlackHolePreset } from "../config";
+import { NT_SHAPE_MAX, kerrIscoRs } from "./accretion";
 
 const G = 6.6743e-11;
 const C = 299_792_458;
@@ -47,18 +48,85 @@ export function tidalStretchK(massSolar: number): number {
   return Math.min(50, 8 * (10 / massSolar) ** 2);
 }
 
+const R_SUN_M = 6.957e8;
+
+export interface SunDisruption {
+  /** Drawn radius of the sun (rs). */
+  radiusRs: number;
+  /** Radius (rs) inside which tides rival the sun's own gravity and start to stretch it. */
+  tidalRadiusRs: number;
+  /** True when the real, to-scale values were used; false for the stellar-mass stand-in. */
+  toScale: boolean;
+}
+
 /**
- * Peak temperature (K) of a Shakura–Sunyaev thin disk with inner edge at 3 rs accreting at
- * `eddingtonRatio` × Eddington. Used as the disk T0 [APPROX: the shader's profile is
- * T0·(r/rIn)^(-3/4) without the inner-edge zero]. Scales as M^(-1/4).
+ * Size of a real Sun and its tidal-disruption radius r_t = R☉ (M/M☉)^(1/3) in units of the
+ * hole's rs. Around a supermassive hole the Sun is tiny next to the horizon (Sgr A*: R☉ ≈ 0.055 rs,
+ * r_t ≈ 9 rs) and above ~1e8 M☉ r_t falls inside the horizon, so it is swallowed whole. Around a
+ * stellar-mass hole the Sun is thousands of rs wide and can't be drawn as a body against the hole,
+ * so a fixed visual stand-in is used there [APPROX]. A floor keeps tiny suns visible.
+ */
+export function sunDisruption(massSolar: number): SunDisruption {
+  const rs = rsMeters(massSolar);
+  const radiusReal = R_SUN_M / rs;
+  const tidalReal = radiusReal * Math.cbrt(massSolar);
+  if (tidalReal > 20) return { radiusRs: 0.45, tidalRadiusRs: 4, toScale: false };
+  return { radiusRs: Math.max(radiusReal, 0.08), tidalRadiusRs: tidalReal, toScale: true };
+}
+
+/**
+ * Tidal-failure radius (in rs) of a body of length `lengthM` that tolerates a head-to-foot tidal
+ * acceleration of `critG` (Earth g): where 2GM·L/R³ = critG. With 2GM = rs·c² this is
+ * (R/rs)³ = c²·L / (critG·g·rs²), so lighter holes (smaller rs) tear things apart much farther out.
+ * Below ~1 the body survives to the horizon (supermassive holes).
+ */
+export function bodyTidalRadiusRs(massSolar: number, lengthM: number, critG: number): number {
+  const rs = rsMeters(massSolar);
+  return Math.cbrt((C * C * lengthM) / (critG * G_EARTH * rs * rs));
+}
+
+/** Accretion rate (kg/s) for a luminosity of `eddingtonRatio` x Eddington at the Schwarzschild efficiency. */
+export function accretionRate(massSolar: number, eddingtonRatio: number): number {
+  return (eddingtonRatio * L_EDD_PER_MSUN * massSolar) / (ETA_SCHWARZSCHILD * C * C);
+}
+
+/** Eddington accretion rate (kg/s). */
+export function eddingtonAccretionRate(massSolar: number): number {
+  return accretionRate(massSolar, 1);
+}
+
+/**
+ * Peak temperature (K) of the Novikov-Thorne thin disk accreting at `eddingtonRatio` x Eddington
+ * [EXACT flux profile]: T = [3 c² Ṁ S_MAX / (16 π σ rs²)]^(1/4) with S_MAX the peak of Q/ρ³
+ * (at ρ = 4.775 rs). Scales as M^(-1/4).
  */
 export function thinDiskPeakTemperature(massSolar: number, eddingtonRatio: number): number {
-  const m = massSolar * M_SUN;
-  const rIn = 3 * rsMeters(massSolar);
-  const mDot = (eddingtonRatio * L_EDD_PER_MSUN * massSolar) / (ETA_SCHWARZSCHILD * C * C);
-  const tStar = ((3 * G * m * mDot) / (8 * Math.PI * SIGMA_SB * rIn ** 3)) ** 0.25;
-  // max over x = R/Rin of x^-3 (1 - x^-1/2) is at x = 49/36 → factor 0.0567^(1/4) ≈ 0.488
-  return tStar * 0.48804;
+  const rs = rsMeters(massSolar);
+  const mDot = accretionRate(massSolar, eddingtonRatio);
+  return ((3 * C * C * mDot * NT_SHAPE_MAX) / (16 * Math.PI * SIGMA_SB * rs * rs)) ** 0.25;
+}
+
+/**
+ * Minimum fallback time (s) of the most-bound debris when a 1 M☉, 1 R☉ star is disrupted:
+ * t_min = 2π sqrt(a_min³ / GM), a_min = r_t² / (2 R*), r_t = R* (M/M*)^(1/3). Scales as M^(1/2).
+ */
+export function tdeFallbackTime(massSolar: number, starMassSolar = 1, starRadiusM = R_SUN_M): number {
+  const rt = starRadiusM * Math.cbrt(massSolar / starMassSolar);
+  const aMin = (rt * rt) / (2 * starRadiusM);
+  return 2 * Math.PI * Math.sqrt((aMin * aMin * aMin) / (G * massSolar * M_SUN));
+}
+
+/**
+ * Eggleton (1983) Roche-lobe radius of the black hole in a binary, in rs: r_L = a 0.49 q^(2/3) /
+ * (0.6 q^(2/3) + ln(1 + q^(1/3))), q = M_bh / M_companion, a from Kepler's third law.
+ */
+export function rocheLobeEggleton(massSolar: number, companionSolar: number, periodDays: number): number {
+  const period = periodDays * 86400;
+  const a = Math.cbrt((G * (massSolar + companionSolar) * M_SUN * period * period) / (4 * Math.PI * Math.PI));
+  const q = massSolar / companionSolar;
+  const q23 = Math.pow(q, 2 / 3);
+  const fraction = (0.49 * q23) / (0.6 * q23 + Math.log(1 + Math.cbrt(q)));
+  return (a * fraction) / rsMeters(massSolar);
 }
 
 export interface BlackHoleScale {
@@ -66,16 +134,45 @@ export interface BlackHoleScale {
   rsMeters: number;
   timeUnitSeconds: number;
   tidalK: number;
+  /** Peak (Novikov-Thorne) disk temperature, K. */
   diskT0: number;
+  spin: number;
+  /** Physical outer disk radius (rs) and the radius actually drawn (capped at DISK.renderMaxRs). */
+  diskROutPhys: number;
+  diskROutRender: number;
+  /** Kerr ISCO for the preset spin (rs). Display only; the drawn disk's inner edge stays 3 rs. */
+  kerrIscoRs: number;
+  /** Real minimum fallback time of a disrupted Sun, in seconds and in sim time units (rs/c). */
+  tdeTminSeconds: number;
+  tdeTminSim: number;
+  /** Peak fallback rate over the quiet accretion rate, and the Eddington cap over the quiet rate. */
+  tdePeakOverQuiet: number;
+  tdeCapOverQuiet: number;
 }
 
 export function blackHoleScale(preset: BlackHolePreset): BlackHoleScale {
+  const tUnit = timeUnitSeconds(preset.massSolar);
+  const tMin = tdeFallbackTime(preset.massSolar);
+  const quiet = accretionRate(preset.massSolar, preset.eddingtonRatio);
+  const peakFallback = M_SUN / (3 * tMin);
+  const diskROutPhys =
+    preset.companionMassSolar !== undefined && preset.orbitalPeriodDays !== undefined
+      ? 0.9 * rocheLobeEggleton(preset.massSolar, preset.companionMassSolar, preset.orbitalPeriodDays)
+      : (preset.diskOuterRs ?? 1e3);
   return {
     preset,
     rsMeters: rsMeters(preset.massSolar),
-    timeUnitSeconds: timeUnitSeconds(preset.massSolar),
+    timeUnitSeconds: tUnit,
     tidalK: tidalStretchK(preset.massSolar),
     diskT0: thinDiskPeakTemperature(preset.massSolar, preset.eddingtonRatio),
+    spin: preset.spin,
+    diskROutPhys,
+    diskROutRender: Math.min(diskROutPhys, DISK.renderMaxRs),
+    kerrIscoRs: kerrIscoRs(preset.spin),
+    tdeTminSeconds: tMin,
+    tdeTminSim: tMin / tUnit,
+    tdePeakOverQuiet: peakFallback / quiet,
+    tdeCapOverQuiet: (TDE.eddingtonCap * eddingtonAccretionRate(preset.massSolar)) / quiet,
   };
 }
 

@@ -3,7 +3,9 @@ import * as THREE from "three";
 import { Controls } from "./input/controls";
 import { Renderer } from "./render/renderer";
 import { ObserverController } from "./sim/observer";
-import { ObjectsManager, type ObjectType } from "./sim/objects";
+import { ObjectsManager, type ObjectRenderData, type ObjectType } from "./sim/objects";
+import { TdeTracker } from "./sim/tde";
+import { circularizationRadius, pericenterRs } from "./physics/accretion";
 import { FAST_FORWARD_MULTIPLIER, SimClock, outsideTimeRate, timeDilation } from "./sim/clock";
 import { SignalAudio } from "./audio/signal";
 import { AmbientAudio } from "./audio/ambient";
@@ -31,6 +33,7 @@ import { AVATAR_RADIUS, BEACON, BLACK_HOLES, FIGURE, PRESETS, SELF_VIEW, TIME_WA
 import { AvatarHistory, LampFlashes, bodySideSeen, sampleAvatarHistory, type AvatarPose } from "./sim/selfView";
 import { selfImageRay, type SelfImageRay } from "./physics/selfImage";
 import { SelfViewPanel } from "./ui/selfViewPanel";
+import { ObjectMarkers } from "./ui/objectMarkers";
 import {
   accelerationSI,
   blackHoleOrDefault,
@@ -81,6 +84,7 @@ let menuRestoreSpeed = 1;
 let initialBriefing = true;
 let briefingRestoreSpeed = 1;
 const objects = new ObjectsManager();
+const tde = new TdeTracker();
 const objectTypes: ObjectType[] = ["astronaut", "rock", "star", "probe", "sun"];
 let activeObjectType: ObjectType = "astronaut";
 const signal = new SignalAudio();
@@ -95,7 +99,9 @@ let rideAlong = false;
 let charging = false;
 let chargeStart = 0;
 let lastShipVelocity: [number, number, number] = [0, 0, 0];
-const throwControls = new ThrowControls((k) => { objects.tidalK = k ?? bhScale.tidalK; });
+const objectMarkers = new ObjectMarkers();
+let lastRenderData: ObjectRenderData | null = null;
+const throwControls = new ThrowControls((k) => { objects.tidalKOverride = k ?? null; });
 
 // Selected real black hole: sets physical units, tidal K and disk temperature.
 // Priority: scenario params.blackHole > #bh= in the URL > DEFAULT_BLACK_HOLE_ID.
@@ -113,8 +119,12 @@ function updateUrl(): void {
 
 function selectBlackHole(id: string, announce = true): void {
   bhScale = blackHoleScale(blackHoleOrDefault(id));
-  renderer.setDiskTemperature(bhScale.diskT0);
-  objects.tidalK = activeScenario.params?.tidalK ?? bhScale.tidalK;
+  renderer.setDiskProfile({ T0: bhScale.diskT0, rOut: bhScale.diskROutRender, spin: bhScale.spin });
+  tde.configure({ peakOverQuiet: bhScale.tdePeakOverQuiet, capOverQuiet: bhScale.tdeCapOverQuiet });
+  renderer.setTde({ boost: 0, rc: 6, impactDir: [1, 0, 0] });
+  objects.tidalK = bhScale.tidalK;
+  objects.tidalKOverride = activeScenario.params?.tidalK ?? null;
+  objects.setHole(bhScale.preset.massSolar);
   hud.setBlackHole(bhScale);
   if (announce) hud.setStatus(`${bhScale.preset.name}: disk ${Math.round(bhScale.diskT0).toLocaleString("en-US")} K`);
   updateUrl();
@@ -282,7 +292,9 @@ function updateSelfView(simTime: number, speed: number, dt: number, uiTick: bool
 
   // Band marker: where the lap-1 band crosses the screen (vertical angle vs the view centre).
   const laps = selfImageLaps(r);
-  renderer.setAvatarImages(laps);
+  // One enlarged portrait (lap 1, the first image of you) by default; lap 2 joins it only while
+  // the lap labels (I) are on, so you don't always see two bodies.
+  renderer.setAvatarImages(selfView.lapTint ? laps : laps.slice(0, 1));
   const radial = renderer.camera.position.clone().normalize();
   const viewElevation = Math.asin(THREE.MathUtils.clamp(controls.forward.dot(radial), -1, 1));
   const lap1 = laps[0];
@@ -347,7 +359,7 @@ document.addEventListener("mouseup", (event) => {
   // Release from just ahead of the ship so the camera is not inside the (oversized) figure.
   const forward = forwardTuple();
   const camera = cameraPositionTuple();
-  const releaseOffset = FIGURE.halfHeight * 1.6;
+  const releaseOffset = Math.max(FIGURE.halfHeight, objects.radiusFor(activeObjectType)) * 1.6;
   const releasePoint: [number, number, number] = [
     camera[0] + forward[0] * releaseOffset,
     camera[1] + forward[1] * releaseOffset,
@@ -694,12 +706,31 @@ function frame(now: number): void {
 
   if (activeFeatures.objects) {
     objects.step(tick.simDelta);
-    renderer.setObjects(objects.computeRenderData(cameraPositionTuple(), tick.simTime));
+    for (const event of objects.drainDisruptions()) {
+      // Debris keeps the sun's angular momentum: it circularises at r_c unless it plunges.
+      const rc = circularizationRadius(event.L);
+      const peri = pericenterRs(event.E, event.L, event.r);
+      if (rc === null || peri === null) {
+        hud.setStatus("sun torn apart, but debris swallowed directly (too little angular momentum): no flare. Throw it sideways.");
+      } else {
+        tde.start(tick.simTime, rc, event.direction);
+        hud.setStatus(`sun torn apart: debris circularises at ${rc.toFixed(1)} rs and feeds the disk`);
+      }
+    }
+    {
+      const flare = tde.uniforms(tick.simTime);
+      renderer.setTde(flare);
+      const tdeLine = tde.describe(tick.simTime);
+      if (tdeLine) frameExtra.push(tdeLine);
+    }
+    lastRenderData = objects.computeRenderData(cameraPositionTuple(), tick.simTime);
+    renderer.setObjects(lastRenderData);
     if (charging) {
       throwControls.setCharge(Math.min(1, (performance.now() - chargeStart) / 1000 / 1.5));
     }
     updateLastObjectSignal(objects.last, tick.simTime, tick.simDelta > 0, uiTick);
   } else {
+    lastRenderData = null;
     renderer.setObjects({
       count: 0, position: [], stretchAxis: [], stretchFactor: [], color: [], intensity: [], objectRadius: [],
       kind: [], up: [], side: [], shift: [],
@@ -708,6 +739,7 @@ function frame(now: number): void {
 
   if (activeFeatures.selfView) updateSelfView(tick.simTime, tick.speed, dt, uiTick);
   renderer.render(tick.simTime);
+  objectMarkers.update(lastRenderData ?? { count: 0 } as ObjectRenderData, objects.objects, renderer.camera, lastRenderData !== null);
 
   if (rideAlong && objects.last) {
     const ride = objects.rideAlongFrame(objects.last);

@@ -67,6 +67,10 @@ export class Renderer {
         uDiskBrightness: { value: 1.0 },
         uDiskSpinSign: { value: DISK.spinSign },
         uDiskTime: { value: 0 },
+        uHoleSpin: { value: 0 },
+        uTdeBoost: { value: 0 },
+        uTdeRc: { value: 6 },
+        uTdeImpactDir: { value: new THREE.Vector3(1, 0, 0) },
         uDiskGrav: { value: true },
         uDiskDoppler: { value: true },
         uDiskEnabled: { value: true },
@@ -116,6 +120,7 @@ export class Renderer {
         uAvatarImageElevation: { value: [0, 0] },
         uAvatarImageCoordinateDelay: { value: [0, 0] },
         uAvatarImageProperDelay: { value: [0, 0] },
+        uAvatarImageAngle: { value: [0, 0] },
         uPixelAngle: { value: 0.001 },
         uSupersample: { value: 1 },
         uWhiteHole: { value: false },
@@ -232,6 +237,8 @@ export class Renderer {
         (u.uAvatarImageElevation.value as number[])[i] = image.elevation;
         (u.uAvatarImageCoordinateDelay.value as number[])[i] = image.coordinateDelay;
         (u.uAvatarImageProperDelay.value as number[])[i] = image.properDelay;
+        // True angular height of your whole body in this lap's image (rad), from the ray's focusing.
+        (u.uAvatarImageAngle.value as number[])[i] = image.halfThickness(1.7 * AVATAR_RADIUS);
       }
     }
   }
@@ -265,6 +272,20 @@ export class Renderer {
   /** Disk peak temperature in kelvin, from the selected black hole's mass. */
   setDiskTemperature(kelvin: number): void {
     this.material.uniforms.uDiskT0.value = kelvin;
+  }
+
+  /** Selected hole's disk: peak temperature (K), drawn outer radius (rs) and spin a* (pattern rotation only). */
+  setDiskProfile(profile: { T0: number; rOut: number; spin: number }): void {
+    this.material.uniforms.uDiskT0.value = profile.T0;
+    this.material.uniforms.uDiskROut.value = profile.rOut;
+    this.material.uniforms.uHoleSpin.value = profile.spin;
+  }
+
+  /** Tidal-disruption flare: extra flux boost, debris ring radius (rs) and impact direction. */
+  setTde(tde: { boost: number; rc: number; impactDir: [number, number, number] }): void {
+    this.material.uniforms.uTdeBoost.value = tde.boost;
+    this.material.uniforms.uTdeRc.value = tde.rc;
+    (this.material.uniforms.uTdeImpactDir.value as THREE.Vector3).set(...tde.impactDir);
   }
 
   setObserverState(velocity: THREE.Vector3, insideHorizon: boolean, killingE: number, rDot: number): void {
