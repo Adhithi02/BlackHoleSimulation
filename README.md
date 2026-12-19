@@ -2,7 +2,7 @@
 
 **Fly to a black hole in your web browser and see what general relativity predicts, computed live.**
 
-BHSIM is an interactive, first-person simulator of a non-rotating (Schwarzschild) black hole.
+BHSIM is an interactive, first-person black hole simulator.
 Every pixel on screen is a ray of light traced backwards through curved spacetime on your
 graphics card, every frame. You can hover near the horizon, fall through it, orbit, throw
 astronauts in, watch time slow down, and even see the back of your own head where light
