@@ -12,6 +12,8 @@ circles the hole. The black holes are real ones: Sagittarius A\*, M87\* and Cygn
 - The physics is checked against exact results by an automated test suite (91 tests).
 - Runs on any recent laptop or desktop with a WebGL2-capable browser.
 
+![Sagittarius A* and its accretion disk in BHSIM](docs/screenshots/sandbox.jpg)
+
 ---
 
 ## Contents
@@ -34,16 +36,78 @@ circles the hole. The black holes are real ones: Sagittarius A\*, M87\* and Cygn
 The simulator opens on a short briefing for each **experience**. Press **Esc → Switch experience**
 to move between them, or **Esc → Black hole** (or **M**) to change the black hole.
 
-| Experience | What it shows |
-|---|---|
-| **Free Sandbox** | Fly anywhere around the hole and its accretion disk. See the black shadow, the photon ring, and the far side of the disk lensed over the top. |
-| **Disk Viewer** | Time paused; tilt the disk from face-on to edge-on and switch gravitational redshift and Doppler beaming on and off to see what each contributes. |
-| **Fall In** | Drop from rest at 10 horizon radii and free-fall through the event horizon, with a countdown to the singularity on your own clock. Reaching the singularity throws you out of a white hole into a new universe (a speculative, clearly marked ending). |
-| **Orbits Lab** | Ride a circular orbit near the innermost stable orbit, then nudge it into a plunge or let it drift outward. |
-| **Throw and Watch** | Throw astronauts (or rocks, stars, probes) into the hole. Watch them stretch (spaghettification), redden, slow and freeze at the horizon; hear their signal beeps slow down and drop in pitch; ride along with one in a picture-in-picture view. |
-| **Feed the Hole** | Drop a Sun-like star into Sagittarius A\*: tides stretch it into a streak long before it reaches the horizon. |
-| **Time Dilation Lab** | Hover just above the horizon. Your clock runs slow, so the outside universe fast-forwards around you, and a distant home beacon blinks faster, bluer and brighter. |
-| **See Yourself** | Hover on the photon sphere, where light can circle the hole. Light leaves you, goes all the way round and comes back, so you see your own body from behind, as you were about 9.4 rs/c ago. Use the telescope zoom, flash your lamp and watch it return, and slide your radius to move the image above or below the horizon. |
+### Free Sandbox
+Fly anywhere around the hole and its accretion disk. See the black shadow, the bright photon
+ring, and the far side of the disk bent up over the top of the hole by gravitational lensing.
+
+![The accretion disk around Sagittarius A*, seen from 10 rs. The top of the disk is its far side, lensed into view.](docs/screenshots/sandbox.jpg)
+<sub>The accretion disk around Sagittarius A*, seen from 10 rs. The top of the disk is its far side, lensed into view.</sub>
+
+### Disk Viewer
+Time is paused. Tilt the disk from face-on to edge-on, and switch gravitational redshift and
+Doppler beaming on and off to see what each contributes.
+
+![The thin disk around M87*, inclined. The side moving toward you is brighter (Doppler beaming).](docs/screenshots/disk-viewer.jpg)
+<sub>The thin disk around M87*, inclined. The side moving toward you is brighter (Doppler beaming).</sub>
+
+### Fall In
+Drop from rest at 10 horizon radii and free-fall through the event horizon, with a countdown to
+the singularity on your own clock. As you fall, the shadow grows until it fills most of the
+sky and the outside universe shrinks to a bright, blue-shifted window overhead. Reaching the
+singularity throws you out of a white hole into a new universe (a speculative, clearly marked
+ending).
+
+<table><tr>
+<td width="50%"><img src="docs/screenshots/fall-in-approach.jpg" alt="Approaching the horizon: the shadow fills the view."><br><sub>Approaching the horizon: the shadow fills the view.</sub></td>
+<td width="50%"><img src="docs/screenshots/fall-in-inside.jpg" alt="Inside the horizon: the whole outside universe is a small window."><br><sub>Inside the horizon: the whole outside universe is a small window.</sub></td>
+</tr></table>
+
+### Orbits Lab
+Ride a circular orbit near the innermost stable orbit (r = 3 rs), then nudge it into a plunge or
+let it drift outward.
+
+![Orbiting close to the hole: the shadow and the lensed disk dominate the sky.](docs/screenshots/orbits-lab.jpg)
+<sub>Orbiting close to the hole: the shadow and the lensed disk dominate the sky.</sub>
+
+### Throw and Watch
+Throw astronauts (or rocks, stars, probes) into the hole. Watch them stretch
+(spaghettification), redden, slow down and freeze at the horizon. Hear their signal beeps slow
+and drop in pitch, and ride along with one in the picture-in-picture view (bottom right). The
+panels compare their clock with yours, and show real tidal stretch for the chosen black hole.
+
+![An astronaut thrown toward Cygnus X-1, sinking into the shadow; the ride-along view is at the bottom right.](docs/screenshots/throw-and-watch.jpg)
+<sub>An astronaut thrown toward Cygnus X-1, sinking into the shadow; the ride-along view is at the bottom right.</sub>
+
+### Feed the Hole
+Drop a Sun-like star into Sagittarius A\*. Tides stretch it into a streak long before it reaches
+the horizon; with enough sideways speed it is torn apart and the disk flares up as the debris
+settles in (shown as a time-lapse).
+
+<table><tr>
+<td width="50%"><img src="docs/screenshots/feed-the-hole-before.jpg" alt="The star (right) heading toward the hole."><br><sub>The star (right) heading toward the hole.</sub></td>
+<td width="50%"><img src="docs/screenshots/feed-the-hole-flare.jpg" alt="After it is torn apart, the disk flares up."><br><sub>After it is torn apart, the disk flares up.</sub></td>
+</tr></table>
+
+### Time Dilation Lab
+Hover just above the horizon. Your clock runs slow, so the outside universe fast-forwards around
+you, and a distant home beacon blinks faster, bluer and brighter. The clocks panel compares your
+time with the distant time.
+
+![Hovering at r = 1.1 rs, looking out: the universe is squeezed into a window and the outside world runs fast.](docs/screenshots/time-dilation-lab.jpg)
+<sub>Hovering at r = 1.1 rs, looking out: the universe is squeezed into a window and the outside world runs fast.</sub>
+
+### See Yourself
+Hover on the photon sphere (r = 1.5 rs), where light can circle the hole. Light leaves you, goes
+all the way round and comes back, so the thin bright band along the horizon is your own body,
+seen from behind as you were about 9.4 rs/c ago. Use the telescope zoom (U) to see it, flash your
+lamp (P) and watch it come back around, and use the radius slider to move the image above or
+below the horizon.
+
+<table><tr>
+<td width="50%"><img src="docs/screenshots/see-yourself.jpg" alt="On the photon sphere: the shadow fills the lower half of the sky."><br><sub>On the photon sphere: the shadow fills the lower half of the sky.</sub></td>
+<td width="50%"><img src="docs/screenshots/see-yourself-zoom.jpg" alt="32× zoom: your own figure on the lensed band."><br><sub>32× zoom: your own figure on the lensed band.</sub></td>
+</tr></table>
+
 
 Also included:
 
