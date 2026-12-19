@@ -20,7 +20,7 @@ Interactive first-person Schwarzschild black-hole simulator. TypeScript + Vite +
 ```
 npm install        # deps (already installed)
 npm run dev        # Vite dev server, http://localhost:5173 (host 0.0.0.0)
-npm test           # vitest run — 15 files / 68 tests, all passing
+npm test           # vitest run — 18 files / 91 tests, all passing
 npm run build      # tsc -b typecheck + vite build -> dist/
 npm run make-sky   # regenerate procedural cubemap into public/sky/*.png
 ```
